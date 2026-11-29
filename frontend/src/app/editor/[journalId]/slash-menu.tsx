@@ -15,6 +15,7 @@ import {
   FileDown,
   FileSymlink,
   Sigma,
+  FlaskConical,
 } from "lucide-react";
 
 interface SlashMenuProps {
@@ -122,6 +123,13 @@ const MENU_ITEMS = [
     desc: "Visual LaTeX display formula",
     icon: Sigma,
     content: { latex: "" },
+  },
+  {
+    type: "reaction",
+    label: "Chemical Reaction",
+    desc: "Equations, 2D organic molecules & IUPAC schemes",
+    icon: FlaskConical,
+    content: { mode: "equation", equationText: "2H2 + O2 -> 2H2O" },
   },
 ];
 

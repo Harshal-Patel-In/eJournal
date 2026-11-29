@@ -10,6 +10,7 @@ import ResultBlock from "./blocks/result-block";
 import ReferenceBlock from "./blocks/reference-block";
 import EquationBlock from "./blocks/equation-block";
 import GraphBlock from "./blocks/graph-block";
+import ReactionBlock from "./blocks/reaction-block";
 
 interface BlockRendererProps {
   id: string;
@@ -42,6 +43,8 @@ export default function BlockRenderer({ id, type, content, previewMode, allBlock
       return <ReferenceBlock id={id} content={content} previewMode={previewMode} />;
     case "equation":
       return <EquationBlock id={id} content={content} previewMode={previewMode} />;
+    case "reaction":
+      return <ReactionBlock id={id} content={content} previewMode={previewMode} />;
     case "divider":
       return <hr className="border-t-2 border-border/60 my-6 w-full" />;
     case "page_break":

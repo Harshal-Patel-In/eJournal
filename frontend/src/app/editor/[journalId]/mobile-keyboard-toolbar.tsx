@@ -8,6 +8,7 @@ import {
   Code2,
   Table as TableIcon,
   LineChart,
+  FlaskConical,
   Image as ImageIcon,
   CheckSquare,
   Award,
@@ -73,8 +74,8 @@ export function MobileKeyboardToolbar({ onSave, isSaving = false }: MobileKeyboa
       id: "paragraph",
       label: "Text",
       icon: AlignLeft,
-      color: "text-zinc-600 dark:text-zinc-300",
-      bg: "bg-muted/80 hover:bg-muted",
+      color: "text-teal-600 dark:text-teal-400",
+      bg: "bg-teal-500/10 hover:bg-teal-500/20",
       action: () => handleAdd("paragraph", { text: "" }, "Paragraph"),
     },
     {
@@ -86,19 +87,32 @@ export function MobileKeyboardToolbar({ onSave, isSaving = false }: MobileKeyboa
       action: () => handleAdd("equation", { latex: "" }, "Math Equation"),
     },
     {
+      id: "reaction",
+      label: "Reaction",
+      icon: FlaskConical,
+      color: "text-emerald-600 dark:text-emerald-400",
+      bg: "bg-emerald-500/10 hover:bg-emerald-500/20",
+      action: () =>
+        handleAdd(
+          "reaction",
+          { mode: "equation", equationText: "2H2 + O2 -> 2H2O" },
+          "Chemical Reaction"
+        ),
+    },
+    {
       id: "code",
       label: "Code",
       icon: Code2,
-      color: "text-amber-600 dark:text-amber-400",
-      bg: "bg-amber-500/10 hover:bg-amber-500/20",
+      color: "text-violet-600 dark:text-violet-400",
+      bg: "bg-violet-500/10 hover:bg-violet-500/20",
       action: () => handleAdd("code", { language: "python", code: "" }, "Code"),
     },
     {
       id: "table",
       label: "Table",
       icon: TableIcon,
-      color: "text-emerald-600 dark:text-emerald-400",
-      bg: "bg-emerald-500/10 hover:bg-emerald-500/20",
+      color: "text-amber-600 dark:text-amber-400",
+      bg: "bg-amber-500/10 hover:bg-amber-500/20",
       action: () =>
         handleAdd(
           "table",
@@ -128,8 +142,8 @@ export function MobileKeyboardToolbar({ onSave, isSaving = false }: MobileKeyboa
       id: "image",
       label: "Figure",
       icon: ImageIcon,
-      color: "text-amber-600 dark:text-amber-400",
-      bg: "bg-amber-500/10 hover:bg-amber-500/20",
+      color: "text-orange-600 dark:text-orange-400",
+      bg: "bg-orange-500/10 hover:bg-orange-500/20",
       action: () =>
         handleAdd(
           "image",
@@ -141,8 +155,8 @@ export function MobileKeyboardToolbar({ onSave, isSaving = false }: MobileKeyboa
       id: "observation",
       label: "Checklist",
       icon: CheckSquare,
-      color: "text-purple-600 dark:text-purple-400",
-      bg: "bg-purple-500/10 hover:bg-purple-500/20",
+      color: "text-pink-600 dark:text-pink-400",
+      bg: "bg-pink-500/10 hover:bg-pink-500/20",
       action: () =>
         handleAdd(
           "observation",
@@ -154,16 +168,16 @@ export function MobileKeyboardToolbar({ onSave, isSaving = false }: MobileKeyboa
       id: "result",
       label: "Result",
       icon: Award,
-      color: "text-rose-600 dark:text-rose-400",
-      bg: "bg-rose-500/10 hover:bg-rose-500/20",
+      color: "text-green-600 dark:text-green-400",
+      bg: "bg-green-500/10 hover:bg-green-500/20",
       action: () => handleAdd("result", { text: "" }, "Result"),
     },
     {
       id: "reference",
       label: "Citations",
       icon: BookMarked,
-      color: "text-cyan-600 dark:text-cyan-400",
-      bg: "bg-cyan-500/10 hover:bg-cyan-500/20",
+      color: "text-rose-600 dark:text-rose-400",
+      bg: "bg-rose-500/10 hover:bg-rose-500/20",
       action: () => handleAdd("reference", { citations: [""] }, "References"),
     },
     {
@@ -178,8 +192,8 @@ export function MobileKeyboardToolbar({ onSave, isSaving = false }: MobileKeyboa
       id: "page_break",
       label: "Page Break",
       icon: SplitSquareVertical,
-      color: "text-zinc-500 dark:text-zinc-400",
-      bg: "bg-muted/60 hover:bg-muted",
+      color: "text-sky-600 dark:text-sky-400",
+      bg: "bg-sky-500/10 hover:bg-sky-500/20",
       action: () => handleAdd("page_break", {}, "Page Break"),
     },
   ];

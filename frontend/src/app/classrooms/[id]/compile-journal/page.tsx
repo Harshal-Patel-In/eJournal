@@ -405,6 +405,32 @@ export default function CompileJournalPage({ params }: PageProps) {
             color: #000000 !important;
             word-break: break-word !important;
           }
+          .academic-paper .reaction-block {
+            max-width: 100% !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .academic-paper .reaction-equation-container {
+            max-width: 100% !important;
+            font-size: clamp(8.5pt, 1.1vw, 10.5pt) !important;
+            overflow: visible !important;
+          }
+          .academic-paper .reaction-scheme-container {
+            display: flex !important;
+            flex-wrap: wrap !important;
+            justify-content: center !important;
+            align-items: center !important;
+            gap: 4mm !important;
+            max-width: 100% !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .academic-paper .chemical-molecule-svg {
+            max-width: 36mm !important;
+            max-height: 25mm !important;
+            width: auto !important;
+            height: auto !important;
+          }
         }
       `}} />
 

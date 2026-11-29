@@ -826,9 +826,42 @@
   figure,
   svg,
   .graph-container,
+  .reaction-block,
+  .reaction-scheme-container,
   .katex-display {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+  }
+
+  /* Academic Chemistry & Reaction Scheme A4 Print Fitting */
+  .reaction-block {
+    max-width: 100% !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .reaction-equation-container {
+    max-width: 100% !important;
+    font-size: clamp(8.5pt, 1.1vw, 10.5pt) !important;
+    overflow: visible !important;
+  }
+
+  .reaction-scheme-container {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 4mm !important;
+    max-width: 100% !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .chemical-molecule-svg {
+    max-width: 36mm !important;
+    max-height: 25mm !important;
+    width: auto !important;
+    height: auto !important;
   }
 
   .border, .border-border {
