@@ -242,17 +242,17 @@ export default function AdminFacultyPage() {
         />
       </div>
 
-      {/* Faculty Directory Table */}
-      <div className="rounded-3xl bg-card border border-border/80 overflow-hidden shadow-xs">
+      {/* Faculty Directory (Flat Mobile Cards < 1024px, Unified Table >= 1024px — Zero Box-in-Box) */}
+      <div className="lg:rounded-3xl lg:bg-card lg:border lg:border-border/80 lg:overflow-hidden lg:shadow-xs">
         {/* Mobile & Tablet Adaptive Cards (<1024px) */}
-        <div className="lg:hidden p-3.5 sm:p-4 space-y-3">
+        <div className="lg:hidden space-y-3">
           {isLoading ? (
-            <div className="py-12 text-center text-muted-foreground text-xs">
+            <div className="py-12 rounded-2xl bg-card border border-border/80 text-center text-muted-foreground text-xs">
               <Loader2 className="size-5 animate-spin mx-auto mb-2 text-primary" />
               Loading faculty registry...
             </div>
           ) : !data?.users || data.users.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground text-xs">
+            <div className="py-12 rounded-2xl bg-card border border-border/80 text-center text-muted-foreground text-xs">
               No faculty members found matching your search.
             </div>
           ) : (
@@ -309,13 +309,13 @@ export default function AdminFacultyPage() {
                     </div>
                   </div>
 
-                  {/* Department & Role Banner */}
-                  <div className="flex items-center justify-between text-xs text-muted-foreground bg-muted/30 px-3 py-2 rounded-xl border border-border/50">
+                  {/* Department & Role Line (Flat Typography — Zero Inner Box) */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-muted-foreground pt-2 border-t border-border/50">
                     <span className="font-semibold text-foreground">
                       {f.profile?.department || "General"}
                     </span>
                     <span className="text-[11px] text-muted-foreground">
-                      {f.profile?.designation || "Instructor"} • Onboarded {formatDateIST(f.created_at || f.createdAt || new Date())}
+                      {f.profile?.designation || "Instructor"} · Onboarded {formatDateIST(f.created_at || f.createdAt || new Date())}
                     </span>
                   </div>
 

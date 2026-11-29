@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AppLoadingScreen } from "@/components/ui/app-loading-screen";
+import { ModalPortal } from "@/components/ui/modal-portal";
 import {
   CHARUSAT_COLLEGES,
   CHARUSAT_DEPARTMENTS,
@@ -934,8 +935,9 @@ export default function ProfilePage() {
           STUDENT CORRECTION REQUEST MODAL
           ========================================================================= */}
       {showCorrectionModal && (
+        <ModalPortal>
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="relative w-full max-w-lg bg-card border border-border rounded-xl shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl flex flex-col animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="px-6 py-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -1102,6 +1104,7 @@ export default function ProfilePage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

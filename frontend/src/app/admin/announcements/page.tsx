@@ -227,8 +227,8 @@ export default function AdminAnnouncementsPage() {
               </div>
             </div>
 
-            {/* Interactive Action Handler */}
-            <div className="space-y-2 p-3.5 rounded-2xl bg-muted/30 border border-border">
+            {/* Interactive Action Handler (Hairline-Divided — Zero Nested Box) */}
+            <div className="space-y-2 pt-3 border-t border-border/60">
               <label className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider">
                 Interactive Action Handler
               </label>

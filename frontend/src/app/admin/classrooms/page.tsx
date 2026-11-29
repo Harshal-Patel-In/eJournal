@@ -182,7 +182,7 @@ export default function AdminClassroomsPage() {
                   </div>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-muted/30 border border-border/60 space-y-1.5">
+                <div className="pt-3 border-t border-border/50 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-muted-foreground flex items-center gap-1.5">
                       <UserCheck className="size-3.5 text-primary" />

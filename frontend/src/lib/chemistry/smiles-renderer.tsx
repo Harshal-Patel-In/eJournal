@@ -29,11 +29,27 @@ export function SmilesRenderer({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRendered, setIsRendered] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
   const { resolvedTheme } = useTheme();
+
+  // Force crisp black bonds automatically if user prints directly from dark mode
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleBeforePrint = () => setIsPrinting(true);
+    const handleAfterPrint = () => setIsPrinting(false);
+    window.addEventListener("beforeprint", handleBeforePrint);
+    window.addEventListener("afterprint", handleAfterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", handleBeforePrint);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
+  }, []);
 
   const activeTheme =
     explicitTheme && explicitTheme !== "system"
       ? explicitTheme
+      : isPrinting
+      ? "light"
       : resolvedTheme === "dark"
       ? "dark"
       : "light";

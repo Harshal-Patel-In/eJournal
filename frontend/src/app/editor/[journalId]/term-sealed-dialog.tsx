@@ -4,6 +4,7 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Printer, Download, ArrowLeft, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ModalPortal } from "@/components/ui/modal-portal";
 
 interface TermSealedDialogProps {
   isOpen: boolean;
@@ -57,6 +58,7 @@ export function TermSealedDialog({
   };
 
   return (
+    <ModalPortal>
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in-50 duration-200 overflow-y-auto pb-safe">
       <div className="w-full max-w-lg rounded-2xl sm:rounded-3xl bg-card border border-border/80 shadow-2xl p-5 sm:p-7 space-y-5 sm:space-y-6 relative overflow-hidden my-auto">
         {/* Institutional Glow Accent */}
@@ -136,6 +138,7 @@ export function TermSealedDialog({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

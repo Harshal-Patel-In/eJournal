@@ -44,7 +44,7 @@ export default function BlockRenderer({ id, type, content, previewMode, allBlock
     case "equation":
       return <EquationBlock id={id} content={content} previewMode={previewMode} />;
     case "reaction":
-      return <ReactionBlock id={id} content={content} previewMode={previewMode} />;
+      return <ReactionBlock id={id} content={content} previewMode={previewMode} forceLightTheme={forceLightTheme} />;
     case "divider":
       return <hr className="border-t-2 border-border/60 my-6 w-full" />;
     case "page_break":

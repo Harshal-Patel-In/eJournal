@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import KatexRenderer from "@/components/katex-renderer";
+import { ModalPortal } from "@/components/ui/modal-portal";
 
 interface EditorHelpModalProps {
   isOpen: boolean;
@@ -170,9 +171,10 @@ export default function EditorHelpModal({ isOpen, onClose }: EditorHelpModalProp
   if (!isOpen) return null;
 
   return (
+    <ModalPortal>
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 md:p-10 bg-black/60 backdrop-blur-md animate-in fade-in duration-200">
       <div
-        className="w-full max-w-5xl h-[88vh] bg-background/95 border border-border/80 rounded-3xl shadow-2xl flex flex-col overflow-hidden glass-card relative"
+        className="w-full max-w-5xl h-[88dvh] bg-background/95 border border-border/80 rounded-3xl shadow-2xl flex flex-col overflow-hidden glass-card relative"
         role="dialog"
         aria-modal="true"
       >
@@ -841,5 +843,6 @@ export default function EditorHelpModal({ isOpen, onClose }: EditorHelpModalProp
         </footer>
       </div>
     </div>
+    </ModalPortal>
   );
 }

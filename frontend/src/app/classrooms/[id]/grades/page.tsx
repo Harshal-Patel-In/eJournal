@@ -887,10 +887,10 @@ export default function ClassroomGradesPage({ params }: PageProps) {
         {/* TAB 1: 2D GRADEBOOK MATRIX SPREADSHEET */}
         {/* ========================================================================= */}
         {activeTab === "matrix" && (
-          <div className="rounded-2xl bg-card border border-border/80 overflow-hidden shadow-xs flex flex-col">
+          <div className="lg:rounded-2xl lg:bg-card lg:border lg:border-border/80 lg:overflow-hidden lg:shadow-xs flex flex-col">
             {/* Cluster Scope Ribbon */}
             {existingClusterNames.length > 0 && (
-              <div className="flex items-center gap-2 p-3 bg-muted/30 border-b border-border/60 overflow-x-auto">
+              <div className="flex items-center gap-2 p-3 mb-3 lg:mb-0 rounded-2xl lg:rounded-none bg-card lg:bg-muted/30 border border-border/80 lg:border-0 lg:border-b lg:border-border/60 overflow-x-auto">
                 <span className="text-xs font-semibold text-muted-foreground mr-1 flex items-center gap-1.5 shrink-0">
                   <Layers className="size-3.5 text-indigo-500" />
                   Cluster Scope:
@@ -954,7 +954,7 @@ export default function ClassroomGradesPage({ params }: PageProps) {
             ) : (
               <>
                 {/* Mobile & Tablet Adaptive Grade Cards (< 1024px) */}
-                <div className="lg:hidden p-3.5 sm:p-4 space-y-3">
+                <div className="lg:hidden space-y-3">
                   {filteredMatrixStudents.map((student: any, idx: number) => {
                     const initials = student.name
                       ? student.name.split(" ").map((n: string) => n[0]).join("").toUpperCase().slice(0, 2)
@@ -1015,8 +1015,8 @@ export default function ClassroomGradesPage({ params }: PageProps) {
                           </div>
                         </div>
 
-                        {/* Continuous Assessment Progress Metric */}
-                        <div className="bg-muted/30 px-3 py-2 rounded-xl border border-border/50 flex flex-col gap-1.5">
+                        {/* Continuous Assessment Progress Metric (Flat — Zero Inner Box) */}
+                        <div className="pt-2.5 border-t border-border/50 flex flex-col gap-1.5">
                           <div className="flex items-center justify-between text-xs">
                             <span className="text-muted-foreground">Continuous Marks</span>
                             <span className="font-bold text-foreground tabular-nums">

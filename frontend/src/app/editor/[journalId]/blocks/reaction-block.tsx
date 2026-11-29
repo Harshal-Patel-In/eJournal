@@ -53,12 +53,14 @@ interface ReactionBlockProps {
   id: string;
   content: ReactionBlockContent;
   previewMode: boolean;
+  forceLightTheme?: boolean;
 }
 
 export default function ReactionBlock({
   id,
   content,
   previewMode,
+  forceLightTheme = false,
 }: ReactionBlockProps) {
   const { updateBlock } = useDocumentStore();
 
@@ -245,6 +247,7 @@ export default function ReactionBlock({
                 smiles={molecule.smiles}
                 width={250}
                 height={180}
+                theme={forceLightTheme ? "light" : undefined}
               />
             </div>
             <div className="mt-2.5 text-center">
@@ -286,6 +289,7 @@ export default function ReactionBlock({
                         smiles={r.smiles}
                         width={118}
                         height={88}
+                        theme={forceLightTheme ? "light" : undefined}
                       />
                       <span className="text-[11px] font-serif font-bold text-foreground text-center mt-1 truncate max-w-full">
                         {r.name}
@@ -302,7 +306,13 @@ export default function ReactionBlock({
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <div className="flex flex-col items-center justify-center px-1.5 select-none min-w-[64px]">
                   {reagents && (
-                    <span className="text-[10px] font-semibold text-primary/90 text-center font-mono mb-0.5 leading-tight max-w-[110px] truncate">
+                    <span
+                      className={`text-[10px] font-semibold text-center font-mono mb-0.5 leading-tight max-w-[110px] truncate ${
+                        forceLightTheme
+                          ? "text-indigo-700"
+                          : "text-primary/90 print:text-indigo-800"
+                      }`}
+                    >
                       {reagents}
                     </span>
                   )}
@@ -329,6 +339,7 @@ export default function ReactionBlock({
                         smiles={p.smiles}
                         width={118}
                         height={88}
+                        theme={forceLightTheme ? "light" : undefined}
                       />
                       <span className="text-[11px] font-serif font-bold text-foreground text-center mt-1 truncate max-w-full">
                         {p.name}

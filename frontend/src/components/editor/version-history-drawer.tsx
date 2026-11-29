@@ -41,6 +41,7 @@ import { api } from "@/lib/api";
 import { formatDateTimeIST } from "@/lib/date";
 import { Button } from "@/components/ui/button";
 import BlockRenderer from "@/app/editor/[journalId]/block-renderer";
+import { ModalPortal } from "@/components/ui/modal-portal";
 
 export interface VersionRecord {
   id: string;
@@ -227,9 +228,10 @@ export function VersionHistoryDrawer({
   if (!isOpen) return null;
 
   return (
+    <ModalPortal>
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-md p-3 sm:p-5 md:p-6 lg:p-8 animate-in fade-in duration-200 select-none">
       {/* Studio Modal Frame */}
-      <div className="relative w-full max-w-[1440px] h-[94vh] bg-background border border-border/80 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-[1440px] h-[94dvh] bg-background border border-border/80 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         
         {/* ==================== 1. TOP STUDIO HEADER BAR ==================== */}
         <header className="h-16 px-6 border-b border-border/70 bg-muted/20 flex items-center justify-between shrink-0">
@@ -891,5 +893,6 @@ export function VersionHistoryDrawer({
 
       </div>
     </div>
+    </ModalPortal>
   );
 }

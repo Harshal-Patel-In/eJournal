@@ -240,7 +240,7 @@ export default function AdminStudentsPage() {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by student name, email, or enrollment / roll number..."
+            placeholder="Search name, email, or roll number..."
             className="w-full pl-10 pr-4 py-2 rounded-2xl bg-card border border-border text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
           />
         </div>
@@ -270,17 +270,17 @@ export default function AdminStudentsPage() {
         </div>
       </div>
 
-      {/* Students Table */}
-      <div className="rounded-3xl bg-card border border-border/80 overflow-hidden shadow-xs">
+      {/* Students Directory (Flat Mobile Cards < 1024px, Unified Table >= 1024px — Zero Box-in-Box) */}
+      <div className="lg:rounded-3xl lg:bg-card lg:border lg:border-border/80 lg:overflow-hidden lg:shadow-xs">
         {/* Mobile & Tablet Adaptive Cards (<1024px) */}
-        <div className="lg:hidden p-3.5 sm:p-4 space-y-3">
+        <div className="lg:hidden space-y-3">
           {isLoading ? (
-            <div className="py-12 text-center text-muted-foreground text-xs">
+            <div className="py-12 rounded-2xl bg-card border border-border/80 text-center text-muted-foreground text-xs">
               <Loader2 className="size-5 animate-spin mx-auto mb-2 text-primary" />
               Loading student directory...
             </div>
           ) : !displayedUsers || displayedUsers.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground text-xs">
+            <div className="py-12 rounded-2xl bg-card border border-border/80 text-center text-muted-foreground text-xs">
               No students found matching your search.
             </div>
           ) : (
@@ -304,21 +304,22 @@ export default function AdminStudentsPage() {
                   }`}
                 >
                   {/* Top Bar: Identity & Status Badge */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-col min-w-0 pr-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-foreground text-sm tracking-tight truncate">
-                          {profile.name || "Enrolled Student"}
-                        </span>
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-bold text-foreground text-sm tracking-tight truncate">
+                        {profile.name || "Enrolled Student"}
+                      </span>
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground mt-0.5 min-w-0">
                         {(profile.enrollmentNumber || profile.rollNumber) && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-muted/70 text-foreground font-mono font-semibold text-[11px]">
+                          <span className="font-mono font-semibold text-foreground/90 shrink-0">
                             {profile.enrollmentNumber || profile.rollNumber}
                           </span>
                         )}
+                        {(profile.enrollmentNumber || profile.rollNumber) && s.email && (
+                          <span aria-hidden="true">·</span>
+                        )}
+                        <span className="truncate">{s.email}</span>
                       </div>
-                      <span className="text-[11px] text-muted-foreground truncate mt-0.5">
-                        {s.email}
-                      </span>
                     </div>
 
                     <div className="shrink-0">
@@ -332,7 +333,7 @@ export default function AdminStudentsPage() {
                           Suspended
                         </span>
                       ) : isPendingSetup ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30 whitespace-nowrap">
                           <Clock className="size-3" />
                           Pending Setup
                         </span>
@@ -344,12 +345,12 @@ export default function AdminStudentsPage() {
                     </div>
                   </div>
 
-                  {/* Academic Cohort Strip */}
-                  <div className="flex items-center gap-1.5 flex-wrap text-xs text-muted-foreground bg-muted/30 px-3 py-2 rounded-xl border border-border/50">
-                    <span className="font-semibold text-foreground text-xs">
+                  {/* Academic Cohort Metadata Line (Flat Typography — Zero Inner Box) */}
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs text-muted-foreground pt-2 border-t border-border/50">
+                    <span className="font-semibold text-foreground">
                       {profile.department || "General"}
                     </span>
-                    {(profile.semester || profile.division || profile.batch) && <span>•</span>}
+                    {(profile.semester || profile.division || profile.batch) && <span aria-hidden="true">·</span>}
                     {profile.semester && <span>Sem {profile.semester}</span>}
                     {profile.division && <span>Div {profile.division}</span>}
                     {profile.batch && <span>Batch {profile.batch}</span>}
@@ -648,7 +649,7 @@ export default function AdminStudentsPage() {
 
         {/* Table Pagination Footer */}
         {data && data.total > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-border/80 bg-muted/20 text-xs">
+          <div className="mt-3 lg:mt-0 rounded-2xl border border-border/80 bg-card lg:rounded-none lg:border-0 lg:border-t lg:border-border/80 lg:bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-xs">
             <span className="text-muted-foreground">
               Showing page <strong className="text-foreground">{data.page || page}</strong> of{" "}
               <strong className="text-foreground">{data.totalPages || 1}</strong>{" "}

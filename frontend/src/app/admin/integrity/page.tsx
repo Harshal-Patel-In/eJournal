@@ -299,14 +299,14 @@ export default function AcademicIntegrityPage() {
                     </p>
                   </div>
 
-                  <div className="relative">
+                  <div className="relative w-full sm:w-56">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
                     <input
                       type="text"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Filter student name or roll..."
-                      className="pl-8 pr-3 py-1.5 rounded-xl bg-muted/40 border border-border text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none w-56"
+                      className="pl-8 pr-3 py-1.5 rounded-xl bg-muted/40 border border-border text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none w-full"
                     />
                   </div>
                 </div>
@@ -328,7 +328,7 @@ export default function AcademicIntegrityPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="divide-y divide-border/60">
                     {filteredMatches.map((m: any, idx: number) => {
                       const overallPct = Math.round(m.overallSimilarity * 100);
                       const isHigh = overallPct >= 75;
@@ -336,7 +336,7 @@ export default function AcademicIntegrityPage() {
                       return (
                         <div
                           key={idx}
-                          className="p-4 rounded-2xl bg-muted/20 border border-border/60 hover:border-amber-500/40 transition-all space-y-3"
+                          className="py-3.5 first:pt-1 last:pb-1 space-y-2.5"
                         >
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             {/* Student Pair Info */}

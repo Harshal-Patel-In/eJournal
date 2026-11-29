@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { X } from "lucide-react";
+import { ModalPortal } from "./modal-portal";
 
 export interface MobileAdaptiveSheetProps {
   isOpen: boolean;
@@ -109,11 +110,12 @@ export function MobileAdaptiveSheet({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center select-none"
-    >
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center select-none"
+      >
       {/* Frosted Glass Darkened Backdrop */}
       <div
         onClick={() => {
@@ -130,7 +132,7 @@ export function MobileAdaptiveSheet({
           transition: isDragging ? "none" : "transform 240ms cubic-bezier(0.32, 0.72, 0, 1)",
           paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))",
         }}
-        className={`relative z-10 w-full ${maxWidth} bg-card text-card-foreground border-t sm:border border-border/80 rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] sm:max-h-[85vh] flex flex-col overflow-hidden animate-in sm:zoom-in-95 duration-200 select-text ${className}`}
+        className={`relative z-10 w-full ${maxWidth} bg-card text-card-foreground border-t sm:border border-border/80 rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92dvh] sm:max-h-[85dvh] flex flex-col overflow-hidden animate-in sm:zoom-in-95 duration-200 select-text ${className}`}
       >
         {/* Mobile Drag Indicator Handle (Hidden on Desktop/Tablet) */}
         <div
@@ -178,6 +180,7 @@ export function MobileAdaptiveSheet({
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

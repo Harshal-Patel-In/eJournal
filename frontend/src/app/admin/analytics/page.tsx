@@ -446,9 +446,9 @@ export default function DefaultersRadarPage() {
           </div>
         </div>
 
-        {/* Defaulters Table Card */}
-        <div className="rounded-3xl bg-card border border-border/80 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-border/60 flex items-center justify-between">
+        {/* Defaulters Register (Flat Mobile Cards < 1024px, Unified Table >= 1024px — Zero Box-in-Box) */}
+        <div className="lg:rounded-3xl lg:bg-card lg:border lg:border-border/80 lg:shadow-xs lg:overflow-hidden">
+          <div className="p-4 mb-3 lg:mb-0 rounded-2xl lg:rounded-none bg-card lg:bg-transparent border border-border/80 lg:border-0 lg:border-b lg:border-border/60 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-bold text-foreground">Defaulters Compliance Register</h2>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-muted text-muted-foreground border border-border">
@@ -461,12 +461,12 @@ export default function DefaultersRadarPage() {
           </div>
 
           {isLoading ? (
-            <div className="py-16 text-center text-muted-foreground">
+            <div className="py-16 rounded-2xl lg:rounded-none bg-card lg:bg-transparent border border-border/80 lg:border-0 text-center text-muted-foreground">
               <Loader2 className="size-6 animate-spin mx-auto mb-2 text-primary" />
               Aggregating student journal completion records...
             </div>
           ) : filteredDefaulters.length === 0 ? (
-            <div className="py-16 text-center text-muted-foreground space-y-2">
+            <div className="py-16 rounded-2xl lg:rounded-none bg-card lg:bg-transparent border border-border/80 lg:border-0 text-center text-muted-foreground space-y-2">
               <CheckCircle2 className="size-8 text-emerald-500 mx-auto opacity-80" />
               <p className="text-sm font-bold text-foreground">No Defaulters Detected!</p>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
@@ -476,7 +476,7 @@ export default function DefaultersRadarPage() {
           ) : (
             <>
               {/* Mobile & Tablet Adaptive Cards (< 1024px) */}
-              <div className="lg:hidden p-3.5 sm:p-4 space-y-3">
+              <div className="lg:hidden space-y-3">
                 {filteredDefaulters.map((s: any, idx: number) => {
                   const pct = s.completionRate ?? s.overallCompletionPercentage ?? 0;
                   const isSevere = pct < 50;

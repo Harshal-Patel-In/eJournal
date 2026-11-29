@@ -64,6 +64,7 @@ import { getClassroomTheme, getClassroomCanvasStyle } from "@/lib/classroom-them
 import { AppLoadingScreen } from "@/components/ui/app-loading-screen";
 import { PublishExperimentModal } from "@/components/classroom/publish-experiment-modal";
 import { MobileCalendarSheet } from "@/components/navigation/mobile-calendar-sheet";
+import { ModalPortal } from "@/components/ui/modal-portal";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -2380,8 +2381,9 @@ export default function ClassroomPage({ params }: PageProps) {
 
       {/* Publish Announcement Modal */}
       {showAnnouncementModal && (
+        <ModalPortal>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-lg p-6 rounded-lg bg-card border border-border shadow-lg flex flex-col gap-4 relative animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-full max-w-lg p-6 rounded-lg bg-card border border-border shadow-lg flex flex-col gap-4 relative animate-in fade-in zoom-in-95 duration-150 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Bell className="size-4 text-primary" />
@@ -2466,12 +2468,14 @@ export default function ClassroomPage({ params }: PageProps) {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Cluster Manager Modal */}
       {showClusterModal && (
+        <ModalPortal>
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-          <div className="bg-card border border-border shadow-lg w-full max-w-lg p-6 rounded-lg flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-card border border-border shadow-lg w-full max-w-lg p-6 rounded-lg flex flex-col gap-4 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="size-4 text-primary" />
@@ -2569,6 +2573,7 @@ export default function ClassroomPage({ params }: PageProps) {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Floating Multi-Select Bulk Action Bar for Teachers */}

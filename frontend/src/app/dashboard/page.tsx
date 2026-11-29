@@ -43,6 +43,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import { getClassroomTheme } from "@/lib/classroom-theme";
 import { AppLoadingScreen } from "@/components/ui/app-loading-screen";
+import { ModalPortal } from "@/components/ui/modal-portal";
 
 interface ClassroomTelemetry {
   studentCount: number;
@@ -737,8 +738,9 @@ export default function DashboardPage() {
 
       {/* Join Classroom Modal (Student only) */}
       {showJoinModal && (
+        <ModalPortal>
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-120">
-          <div className="bg-popover border border-border shadow-lg rounded-lg w-full max-w-sm p-6 flex flex-col gap-4">
+          <div className="bg-popover border border-border shadow-lg rounded-lg w-full max-w-sm p-6 flex flex-col gap-4 max-h-[90dvh] overflow-y-auto">
             <h3 className="font-bold text-lg tracking-tight font-serif">Join classroom</h3>
             <form onSubmit={joinForm.handleSubmit((data) => joinMutation.mutate(data))} className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
@@ -765,12 +767,14 @@ export default function DashboardPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Create Classroom Modal (Teacher only) */}
       {showCreateModal && (
+        <ModalPortal>
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-120">
-          <div className="bg-popover border border-border shadow-lg rounded-lg w-full max-w-md p-6 flex flex-col gap-4">
+          <div className="bg-popover border border-border shadow-lg rounded-lg w-full max-w-md p-6 flex flex-col gap-4 max-h-[90dvh] overflow-y-auto">
             <h3 className="font-bold text-lg tracking-tight font-serif">Create classroom</h3>
             <form onSubmit={createForm.handleSubmit((data) => createMutation.mutate(data))} className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
@@ -844,6 +848,7 @@ export default function DashboardPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

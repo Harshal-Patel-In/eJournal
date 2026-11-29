@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { CheckCircle2, AlertTriangle, FileCheck, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ModalPortal } from "@/components/ui/modal-portal";
 
 interface SubmitDialogProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ export function SubmitDialog({
   const isAllChecked = checkedCover && checkedAim && checkedLock;
 
   return (
+    <ModalPortal>
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-md overflow-y-auto pb-safe">
       <div className="w-full max-w-md p-5 sm:p-6 rounded-2xl sm:rounded-3xl glass-card flex flex-col gap-4 sm:gap-5 relative animate-in fade-in zoom-in-95 duration-200 border border-emerald-500/30 my-auto shadow-2xl">
         {/* Header */}
@@ -126,5 +128,6 @@ export function SubmitDialog({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

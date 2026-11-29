@@ -179,17 +179,17 @@ export default function AdminAuditLogsPage() {
         </div>
       </div>
 
-      {/* Audit Log Table & Mobile Cards */}
-      <div className="rounded-3xl bg-card border border-border/80 overflow-hidden shadow-xs">
+      {/* Audit Log Registry (Flat Mobile Cards < 1024px, Unified Table >= 1024px — Zero Box-in-Box) */}
+      <div className="lg:rounded-3xl lg:bg-card lg:border lg:border-border/80 lg:overflow-hidden lg:shadow-xs">
         {/* Mobile & Tablet Cards (< 1024px) */}
-        <div className="lg:hidden p-3.5 sm:p-4 space-y-3">
+        <div className="lg:hidden space-y-3">
           {isLoading ? (
-            <div className="py-12 text-center text-muted-foreground text-xs">
+            <div className="py-12 rounded-2xl bg-card border border-border/80 text-center text-muted-foreground text-xs">
               <Loader2 className="size-5 animate-spin mx-auto mb-2 text-primary" />
               Loading audit trail…
             </div>
           ) : !data?.logs || data.logs.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground text-xs">
+            <div className="py-12 rounded-2xl bg-card border border-border/80 text-center text-muted-foreground text-xs">
               No audit records found matching this event filter.
             </div>
           ) : (

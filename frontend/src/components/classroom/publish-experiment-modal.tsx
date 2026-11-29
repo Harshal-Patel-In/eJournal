@@ -35,6 +35,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { ModalPortal } from "@/components/ui/modal-portal";
 
 export interface RubricCriterionItem {
   id: string;
@@ -563,21 +564,22 @@ export function PublishExperimentModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 select-none animate-in fade-in duration-150">
+    <ModalPortal>
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 select-none animate-in fade-in duration-150">
       <div
-        className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-[680px] flex flex-col max-h-[90vh] overflow-hidden"
+        className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-[680px] flex flex-col max-h-[90dvh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-border flex items-center justify-between shrink-0 bg-card">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-serif font-bold text-lg text-foreground tracking-tight">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border flex items-start sm:items-center justify-between gap-2 shrink-0 bg-card">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-serif font-bold text-base sm:text-lg text-foreground tracking-tight">
                 {mode === "edit"
                   ? `Edit Practical #${experimentNumber}`
                   : "New Practical Assignment"}
               </h3>
-              <span className="text-xs font-sans font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+              <span className="text-[11px] sm:text-xs font-sans font-medium px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 whitespace-nowrap shrink-0">
                 {mode === "edit" ? "Edit Mode" : "Step " + currentStep + " of 3"}
               </span>
             </div>
@@ -589,7 +591,7 @@ export function PublishExperimentModal({
           <button
             type="button"
             onClick={onClose}
-            className="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer"
+            className="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title="Close dialog"
           >
             <X className="size-4" />
@@ -597,12 +599,12 @@ export function PublishExperimentModal({
         </div>
 
         {/* Step Navigation Bar (Apple Segmented Style) */}
-        <div className="px-6 py-2.5 bg-muted/20 border-b border-border shrink-0">
+        <div className="px-4 sm:px-6 py-2.5 bg-muted/20 border-b border-border shrink-0">
           <div className="flex items-center p-1 bg-muted/60 rounded-xl gap-1">
             <button
               type="button"
               onClick={() => setCurrentStep(1)}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-sans font-medium transition-all cursor-pointer ${
+              className={`flex-1 py-1.5 px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-sans font-medium transition-all cursor-pointer ${
                 currentStep === 1
                   ? "bg-background text-foreground shadow-2xs font-semibold"
                   : "text-muted-foreground hover:text-foreground"
@@ -616,7 +618,7 @@ export function PublishExperimentModal({
               onClick={() => {
                 if (validateStep1()) setCurrentStep(2);
               }}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-sans font-medium transition-all cursor-pointer ${
+              className={`flex-1 py-1.5 px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-sans font-medium transition-all cursor-pointer ${
                 currentStep === 2
                   ? "bg-background text-foreground shadow-2xs font-semibold"
                   : "text-muted-foreground hover:text-foreground"
@@ -630,7 +632,7 @@ export function PublishExperimentModal({
               onClick={() => {
                 if (validateStep1() && validateStep2()) setCurrentStep(3);
               }}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-sans font-medium transition-all cursor-pointer ${
+              className={`flex-1 py-1.5 px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-sans font-medium transition-all cursor-pointer ${
                 currentStep === 3
                   ? "bg-background text-foreground shadow-2xs font-semibold"
                   : "text-muted-foreground hover:text-foreground"
@@ -642,11 +644,11 @@ export function PublishExperimentModal({
         </div>
 
         {/* Modal Scrollable Body */}
-        <div className="p-6 overflow-y-auto flex-1 flex flex-col gap-5 text-xs font-sans">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 flex flex-col gap-5 text-xs font-sans">
           {/* STEP 1: IDENTITY & SCOPE */}
           {currentStep === 1 && (
             <div className="flex flex-col gap-4 animate-in fade-in duration-150">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-medium text-foreground">
                     Experiment Number <span className="text-destructive">*</span>
@@ -798,7 +800,7 @@ export function PublishExperimentModal({
                 <label className="text-xs font-medium text-foreground">
                   Publishing Release Strategy
                 </label>
-                <div className="flex items-center p-1 bg-muted/60 rounded-xl gap-1">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center p-1 bg-muted/60 rounded-xl gap-1">
                   <button
                     type="button"
                     onClick={() => setPublishStrategy("immediate")}
@@ -998,7 +1000,7 @@ export function PublishExperimentModal({
               )}
 
               {/* Evaluation Mode Selector */}
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
                   <span className="text-xs font-semibold text-foreground block">Evaluation Mode</span>
                   <span className="text-[11px] text-muted-foreground">
@@ -1006,7 +1008,7 @@ export function PublishExperimentModal({
                   </span>
                 </div>
 
-                <div className="flex items-center p-1 bg-muted/60 rounded-xl gap-1">
+                <div className="flex items-center p-1 bg-muted/60 rounded-xl gap-1 self-start sm:self-auto shrink-0">
                   <button
                     type="button"
                     disabled={hasGradedSubmissions}
@@ -1098,9 +1100,9 @@ export function PublishExperimentModal({
                       )}
                     </div>
 
-                    {/* Criteria Spreadsheet Table */}
+                    {/* Criteria Spreadsheet Matrix (Stacked Cleanly on Mobile, 12-Col on Desktop) */}
                     <div className="rounded-xl border border-border overflow-hidden bg-background">
-                      <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                      <div className="hidden sm:grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                         <div className="col-span-1 text-center">#</div>
                         <div className="col-span-8">Criterion Title & Guidance</div>
                         <div className="col-span-2 text-right">Weight</div>
@@ -1111,32 +1113,74 @@ export function PublishExperimentModal({
                         {rubricCriteria.map((crit, index) => (
                           <div
                             key={crit.id || index}
-                            className="grid grid-cols-12 gap-2 p-3 items-start hover:bg-muted/15 transition-colors"
+                            className="flex flex-col sm:grid sm:grid-cols-12 gap-2.5 sm:gap-2 p-3 items-stretch sm:items-start hover:bg-muted/15 transition-colors"
                           >
-                            <div className="col-span-1 text-center text-xs font-semibold text-muted-foreground pt-1.5">
+                            {/* Desktop row index */}
+                            <div className="hidden sm:block sm:col-span-1 text-center text-xs font-semibold text-muted-foreground pt-1.5">
                               {index + 1}
                             </div>
 
-                            <div className="col-span-8 flex flex-col gap-1.5">
-                              <input
-                                type="text"
-                                disabled={hasGradedSubmissions}
-                                placeholder="Criterion title (e.g. Code Quality & Standards)"
-                                value={crit.title}
-                                onChange={(e) => handleUpdateCriterion(index, "title", e.target.value)}
-                                className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
-                              />
+                            {/* Criterion Title & Guidance (Full width on mobile, col-span-8 on desktop) */}
+                            <div className="sm:col-span-8 flex flex-col gap-1.5">
+                              <div className="flex items-center gap-2">
+                                <span className="sm:hidden text-[11px] font-bold text-muted-foreground tabular-nums shrink-0">
+                                  #{index + 1}
+                                </span>
+                                <input
+                                  type="text"
+                                  disabled={hasGradedSubmissions}
+                                  placeholder="Criterion title (e.g. Code Quality & Standards)"
+                                  value={crit.title}
+                                  onChange={(e) => handleUpdateCriterion(index, "title", e.target.value)}
+                                  className="w-full h-8 rounded-lg border border-input bg-background px-2.5 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
+                                />
+                              </div>
                               <input
                                 type="text"
                                 disabled={hasGradedSubmissions}
                                 placeholder="Guidance notes for scoring (e.g. modular structure, proper documentation)"
                                 value={crit.description || ""}
                                 onChange={(e) => handleUpdateCriterion(index, "description", e.target.value)}
-                                className="h-7 rounded-lg border border-input/60 bg-muted/15 px-2.5 text-[11px] text-muted-foreground placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
+                                className="w-full h-7 rounded-lg border border-input/60 bg-muted/15 px-2.5 text-[11px] text-muted-foreground placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
                               />
                             </div>
 
-                            <div className="col-span-2 flex items-center justify-end gap-1 pt-0.5">
+                            {/* Mobile: Weight & Delete Row; Desktop: col-span-2 + col-span-1 */}
+                            <div className="sm:hidden flex items-center justify-between gap-2 pt-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] font-medium text-muted-foreground">Weight:</span>
+                                <input
+                                  type="number"
+                                  min="0.5"
+                                  max={maxMarks}
+                                  step="0.5"
+                                  disabled={hasGradedSubmissions}
+                                  value={crit.maxMarks}
+                                  onChange={(e) =>
+                                    handleUpdateCriterion(
+                                      index,
+                                      "maxMarks",
+                                      parseFloat(e.target.value) || 0
+                                    )
+                                  }
+                                  className="w-16 h-8 rounded-lg border border-input bg-background px-2 text-xs font-semibold tabular-nums text-center focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
+                                />
+                                <span className="text-[11px] text-muted-foreground">pts</span>
+                              </div>
+                              {!hasGradedSubmissions && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCriterion(index)}
+                                  className="h-8 px-2.5 rounded-lg text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 flex items-center gap-1 transition-colors cursor-pointer"
+                                  title="Delete criterion"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="hidden sm:flex sm:col-span-2 items-center justify-end gap-1 pt-0.5">
                               <input
                                 type="number"
                                 min="0.5"
@@ -1156,7 +1200,7 @@ export function PublishExperimentModal({
                               <span className="text-[11px] text-muted-foreground">pts</span>
                             </div>
 
-                            <div className="col-span-1 flex items-center justify-center pt-0.5">
+                            <div className="hidden sm:flex sm:col-span-1 items-center justify-center pt-0.5">
                               {!hasGradedSubmissions && (
                                 <button
                                   type="button"
@@ -1231,7 +1275,7 @@ export function PublishExperimentModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-border bg-muted/20 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-t border-border bg-muted/20 flex items-center justify-between gap-3 shrink-0">
           <div>
             {currentStep > 1 ? (
               <Button
@@ -1293,5 +1337,6 @@ export function PublishExperimentModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }
