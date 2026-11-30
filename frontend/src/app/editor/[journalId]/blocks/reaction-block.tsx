@@ -16,6 +16,7 @@ import { renderChemicalEquation } from "@/lib/chemistry/mhchem-loader";
 import { SmilesRenderer } from "@/lib/chemistry/smiles-renderer";
 import {
   searchCurriculumCompounds,
+  fetchPubChemSuggestions,
   resolveMolecule,
 } from "@/lib/chemistry/iupac-resolver";
 import type { CurriculumCompound } from "@/lib/chemistry/curriculum-compounds";
@@ -118,8 +119,11 @@ export default function ReactionBlock({
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [isResolving, setIsResolving] = useState(false);
+  const [resolvingLabel, setResolvingLabel] = useState<string | null>(null);
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [onlineSuggestions, setOnlineSuggestions] = useState<string[]>([]);
+  const [isSearchingOnline, setIsSearchingOnline] = useState(false);
 
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -151,6 +155,47 @@ export default function ReactionBlock({
     return searchCurriculumCompounds(searchQuery, 6);
   }, [searchQuery]);
 
+  // Debounced PubChem Autocomplete fallback when offline matches are scarce (< 6)
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!showSearchDropdown || trimmed.length < 2 || searchResults.length >= 6) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsSearchingOnline(true);
+      try {
+        const needed = Math.max(4, 6 - searchResults.length);
+        const terms = await fetchPubChemSuggestions(trimmed, needed + 3, controller.signal);
+        if (controller.signal.aborted) return;
+
+        // Deduplicate against offline results
+        const offlineNames = new Set(
+          searchResults.flatMap((c) => [
+            c.name.toLowerCase(),
+            c.iupacName.toLowerCase(),
+            ...(c.synonyms ?? []).map((s) => s.toLowerCase()),
+          ])
+        );
+        const filtered = terms
+          .filter((term) => !offlineNames.has(term.toLowerCase()))
+          .slice(0, needed);
+
+        setOnlineSuggestions(filtered);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingOnline(false);
+        }
+      }
+    }, 280);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, showSearchDropdown, searchResults]);
+
   const handleUpdate = (patch: Partial<ReactionBlockContent>) => {
     updateBlock(id, {
       ...content,
@@ -180,6 +225,7 @@ export default function ReactionBlock({
     }
 
     setSearchQuery("");
+    setOnlineSuggestions([]);
     setResolveError(null);
     setShowSearchDropdown(false);
   };
@@ -190,6 +236,7 @@ export default function ReactionBlock({
   ) => {
     if (!rawInput.trim()) return;
     setIsResolving(true);
+    setResolvingLabel(rawInput.trim());
     setResolveError(null);
     try {
       const resolved = await resolveMolecule(rawInput.trim());
@@ -211,14 +258,16 @@ export default function ReactionBlock({
           handleUpdate({ products: [...products, newMol] });
         }
         setSearchQuery("");
+        setOnlineSuggestions([]);
         setShowSearchDropdown(false);
       } else {
         setResolveError(
-          `Could not resolve "${rawInput.trim()}". Try a SMILES string (e.g. c1ccccc1) or select from the list.`
+          `Could not resolve "${rawInput.trim()}". Try a full compound name, select a suggestion, or enter a SMILES string (e.g. c1ccccc1).`
         );
       }
     } finally {
       setIsResolving(false);
+      setResolvingLabel(null);
     }
   };
 
@@ -584,9 +633,14 @@ export default function ReactionBlock({
                 value={searchQuery}
                 onFocus={() => setShowSearchDropdown(true)}
                 onChange={(e) => {
-                  setSearchQuery(e.target.value);
+                  const val = e.target.value;
+                  setSearchQuery(val);
                   setResolveError(null);
                   setShowSearchDropdown(true);
+                  if (val.trim().length < 2) {
+                    setOnlineSuggestions([]);
+                    setIsSearchingOnline(false);
+                  }
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && searchQuery.trim()) {
@@ -614,9 +668,12 @@ export default function ReactionBlock({
               <p className="text-[11px] text-rose-500 font-medium">{resolveError}</p>
             )}
 
-            {/* Dropdown Results */}
-            {showSearchDropdown && searchResults.length > 0 && (
-              <div className="absolute top-full mt-1 left-0 right-0 z-30 rounded-xl bg-popover border border-border shadow-xl overflow-hidden divide-y divide-border/60">
+            {/* Dropdown Results (Offline Curriculum + Debounced PubChem Autocomplete) */}
+            {showSearchDropdown &&
+              (searchResults.length > 0 ||
+                onlineSuggestions.length > 0 ||
+                isSearchingOnline) && (
+              <div className="absolute top-full mt-1 left-0 right-0 z-30 rounded-xl bg-popover border border-border shadow-xl overflow-hidden divide-y divide-border/60 max-h-72 overflow-y-auto">
                 {searchResults.map((item) => (
                   <button
                     key={item.name}
@@ -624,9 +681,14 @@ export default function ReactionBlock({
                     onClick={() => handleSelectCompound(item, "single")}
                     className="w-full px-3.5 py-2 text-left hover:bg-muted/60 flex items-center justify-between gap-3 text-xs transition-colors cursor-pointer"
                   >
-                    <div className="flex flex-col">
-                      <span className="font-bold text-foreground">{item.name}</span>
-                      <span className="text-[11px] text-muted-foreground font-mono">
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-foreground truncate">{item.name}</span>
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                          Offline
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground font-mono truncate">
                         {item.iupacName}
                       </span>
                     </div>
@@ -638,6 +700,43 @@ export default function ReactionBlock({
                     </div>
                   </button>
                 ))}
+
+                {onlineSuggestions.map((term) => {
+                  const isBusy = isResolving && resolvingLabel === term;
+                  return (
+                    <button
+                      key={`pubchem-${term}`}
+                      type="button"
+                      disabled={isResolving}
+                      onClick={() => handleResolveAndApply(term, "single")}
+                      className="w-full px-3.5 py-2 text-left hover:bg-muted/60 flex items-center justify-between gap-3 text-xs transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-semibold text-foreground truncate">{term}</span>
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20 shrink-0">
+                          PubChem
+                        </span>
+                      </div>
+                      <div className="shrink-0 text-[10px] text-muted-foreground flex items-center gap-1">
+                        {isBusy ? (
+                          <>
+                            <Loader2 className="size-3 animate-spin text-primary" />
+                            <span>Loading...</span>
+                          </>
+                        ) : (
+                          <span>Click to load structure</span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+
+                {isSearchingOnline && (
+                  <div className="px-3.5 py-2 text-[11px] text-muted-foreground flex items-center gap-2 bg-muted/20">
+                    <Loader2 className="size-3 animate-spin text-primary" />
+                    <span>Searching PubChem compound suggestions...</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -785,9 +884,14 @@ export default function ReactionBlock({
                   value={searchQuery}
                   onFocus={() => setShowSearchDropdown(true)}
                   onChange={(e) => {
-                    setSearchQuery(e.target.value);
+                    const val = e.target.value;
+                    setSearchQuery(val);
                     setResolveError(null);
                     setShowSearchDropdown(true);
+                    if (val.trim().length < 2) {
+                      setOnlineSuggestions([]);
+                      setIsSearchingOnline(false);
+                    }
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && searchQuery.trim()) {
@@ -800,17 +904,25 @@ export default function ReactionBlock({
                 />
 
                 {showSearchDropdown &&
-                  (searchResults.length > 0 || searchQuery.trim().length > 0) && (
-                    <div className="absolute top-full mt-1 left-0 right-0 z-30 rounded-xl bg-popover border border-border shadow-xl overflow-hidden divide-y divide-border/60">
+                  (searchResults.length > 0 ||
+                    onlineSuggestions.length > 0 ||
+                    isSearchingOnline ||
+                    searchQuery.trim().length > 0) && (
+                    <div className="absolute top-full mt-1 left-0 right-0 z-30 rounded-xl bg-popover border border-border shadow-xl overflow-hidden divide-y divide-border/60 max-h-80 overflow-y-auto">
                       {searchResults.map((item) => (
                         <div
                           key={item.name}
                           className="px-3 py-2 hover:bg-muted/60 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="flex flex-col min-w-0">
-                            <span className="font-bold text-foreground truncate">
-                              {item.name}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-foreground truncate">
+                                {item.name}
+                              </span>
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                                Offline
+                              </span>
+                            </div>
                             <span className="text-[10px] text-muted-foreground font-mono truncate">
                               {item.iupacName}
                             </span>
@@ -834,10 +946,54 @@ export default function ReactionBlock({
                         </div>
                       ))}
 
+                      {onlineSuggestions.map((term) => {
+                        const isBusy = isResolving && resolvingLabel === term;
+                        return (
+                          <div
+                            key={`pubchem-scheme-${term}`}
+                            className="px-3 py-2 hover:bg-muted/60 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-semibold text-foreground truncate">
+                                {term}
+                              </span>
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20 shrink-0">
+                                PubChem
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isResolving}
+                                onClick={() => handleResolveAndApply(term, "reactant")}
+                                className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold hover:bg-indigo-500/20 text-[11px] cursor-pointer disabled:opacity-50"
+                              >
+                                {isBusy ? "..." : "+ Reactant"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isResolving}
+                                onClick={() => handleResolveAndApply(term, "product")}
+                                className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-emerald-500/20 text-[11px] cursor-pointer disabled:opacity-50"
+                              >
+                                {isBusy ? "..." : "+ Product"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {isSearchingOnline && (
+                        <div className="px-3 py-2 text-[11px] text-muted-foreground flex items-center gap-2 bg-muted/20">
+                          <Loader2 className="size-3 animate-spin text-primary" />
+                          <span>Searching PubChem compound suggestions...</span>
+                        </div>
+                      )}
+
                       {searchQuery.trim() && (
                         <div className="px-3 py-2 bg-muted/30 flex items-center justify-between gap-2 text-xs">
                           <span className="text-[11px] text-muted-foreground truncate">
-                            Resolve &ldquo;{searchQuery.trim()}&rdquo; (SMILES / PubChem)
+                            Resolve exact &ldquo;{searchQuery.trim()}&rdquo; (SMILES / PubChem)
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
@@ -848,7 +1004,7 @@ export default function ReactionBlock({
                               }
                               className="px-2 py-0.5 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700 text-[11px] cursor-pointer disabled:opacity-50"
                             >
-                              {isResolving ? "..." : "+ Reactant"}
+                              {isResolving && resolvingLabel === searchQuery.trim() ? "..." : "+ Reactant"}
                             </button>
                             <button
                               type="button"
@@ -858,7 +1014,7 @@ export default function ReactionBlock({
                               }
                               className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700 text-[11px] cursor-pointer disabled:opacity-50"
                             >
-                              {isResolving ? "..." : "+ Product"}
+                              {isResolving && resolvingLabel === searchQuery.trim() ? "..." : "+ Product"}
                             </button>
                           </div>
                         </div>

@@ -9,6 +9,34 @@ export interface ResolvedMolecule {
   source: "curriculum" | "pubchem" | "custom_smiles";
 }
 
+// In-memory + session caches so repeated searches or backspaces behave at offline speed
+const autocompleteCache = new Map<string, string[]>();
+const resolvedMoleculeCache = new Map<string, ResolvedMolecule>();
+
+const SESSION_CACHE_PREFIX = "ejournal_chem_v1:";
+
+function readSessionCache<T>(key: string): T | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(`${SESSION_CACHE_PREFIX}${key}`);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionCache(key: string, value: unknown): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      `${SESSION_CACHE_PREFIX}${key}`,
+      JSON.stringify(value)
+    );
+  } catch {
+    // Ignore storage quota or private-browsing errors
+  }
+}
+
 function scoreCompound(c: CurriculumCompound, q: string): number {
   const name = c.name.toLowerCase();
   const iupac = c.iupacName.toLowerCase();
@@ -52,10 +80,65 @@ export function searchCurriculumCompounds(
 }
 
 /**
+ * Queries PubChem's Autocomplete REST API for partial chemical queries (e.g. "ibu" -> "Ibuprofen").
+ * Uses in-memory + sessionStorage caching and AbortSignal cancellation.
+ */
+export async function fetchPubChemSuggestions(
+  query: string,
+  limit = 6,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const cleaned = query.trim();
+  if (cleaned.length < 2) return [];
+
+  // Skip autocomplete lookup for raw SMILES strings containing brackets/numbers/operators
+  if (/[=\(\)\[\]#]/.test(cleaned) || cleaned.toLowerCase().startsWith("c1")) {
+    return [];
+  }
+
+  const cacheKey = `ac:${cleaned.toLowerCase()}:${limit}`;
+  const memCached = autocompleteCache.get(cacheKey);
+  if (memCached) return memCached;
+
+  const sessionCached = readSessionCache<string[]>(cacheKey);
+  if (sessionCached) {
+    autocompleteCache.set(cacheKey, sessionCached);
+    return sessionCached;
+  }
+
+  try {
+    const encoded = encodeURIComponent(cleaned);
+    const url = `https://pubchem.ncbi.nlm.nih.gov/rest/autocomplete/compound/${encoded}/json?limit=${limit}`;
+
+    const res = await fetch(url, { signal });
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    const rawList = data?.dictionary_terms?.compound;
+    if (!Array.isArray(rawList)) return [];
+
+    const suggestions = Array.from(
+      new Set(
+        rawList
+          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+          .map((item) => item.trim())
+      )
+    ).slice(0, limit);
+
+    autocompleteCache.set(cacheKey, suggestions);
+    writeSessionCache(cacheKey, suggestions);
+    return suggestions;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Resolves a chemical identifier (IUPAC name, common name, or SMILES).
  * 1. Checks local curriculum compounds (0ms, offline).
- * 2. Checks if query is a raw SMILES string.
- * 3. Falls back to PubChem PUG REST API if online.
+ * 2. Checks in-memory + sessionStorage resolved cache (0ms).
+ * 3. Checks if query is a raw SMILES string.
+ * 4. Falls back to PubChem PUG REST API if online, caching the resolved result.
  */
 export async function resolveMolecule(
   query: string
@@ -84,10 +167,23 @@ export async function resolveMolecule(
     };
   }
 
-  // 2. Fallback to PubChem PUG REST API first for chemical names containing spaces or hyphens
-  // so multi-word IUPAC names don't falsely trigger the SMILES heuristic.
+  // 2. Check resolved molecule cache
+  const memMol = resolvedMoleculeCache.get(lower);
+  if (memMol) return memMol;
+
+  const sessionMol = readSessionCache<ResolvedMolecule>(`mol:${lower}`);
+  if (sessionMol) {
+    resolvedMoleculeCache.set(lower, sessionMol);
+    return sessionMol;
+  }
+
+  // 3. Detect raw SMILES notation (excluding multi-word or hyphenated IUPAC names)
   const hasSpaces = /\s/.test(cleaned);
-  const looksLikeIupacWord = /[-,]/.test(cleaned) && /(acid|ane|ene|yne|ol|al|one|ate|amine|amide|benzene|phenol|ether|nitrile|chloride|bromide)$/i.test(cleaned);
+  const looksLikeIupacWord =
+    /[-,]/.test(cleaned) &&
+    /(acid|ane|ene|yne|ol|al|one|ate|amine|amide|benzene|phenol|ether|nitrile|chloride|bromide)$/i.test(
+      cleaned
+    );
 
   const isLikelySmiles =
     !hasSpaces &&
@@ -108,13 +204,13 @@ export async function resolveMolecule(
     };
   }
 
-  // 3. Query PubChem PUG REST API (if client has internet connectivity)
+  // 4. Query PubChem PUG REST API (if client has internet connectivity)
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
 
     const encoded = encodeURIComponent(cleaned);
-    const url = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encoded}/property/IUPACName,CanonicalSMILES,MolecularFormula,MolecularWeight/JSON`;
+    const url = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encoded}/property/IUPACName,SMILES,ConnectivitySMILES,MolecularFormula,MolecularWeight/JSON`;
 
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timeoutId);
@@ -122,15 +218,20 @@ export async function resolveMolecule(
     if (res.ok) {
       const data = await res.json();
       const prop = data?.PropertyTable?.Properties?.[0];
-      if (prop && prop.CanonicalSMILES) {
-        return {
+      const smiles =
+        prop?.SMILES || prop?.ConnectivitySMILES || prop?.CanonicalSMILES;
+      if (prop && smiles) {
+        const resolved: ResolvedMolecule = {
           name: cleaned,
           iupacName: prop.IUPACName || cleaned,
-          smiles: prop.CanonicalSMILES,
+          smiles,
           formula: prop.MolecularFormula || "",
           molecularWeight: Number(prop.MolecularWeight) || 0,
           source: "pubchem",
         };
+        resolvedMoleculeCache.set(lower, resolved);
+        writeSessionCache(`mol:${lower}`, resolved);
+        return resolved;
       }
     }
   } catch {

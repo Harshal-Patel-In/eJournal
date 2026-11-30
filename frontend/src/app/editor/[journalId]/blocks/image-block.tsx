@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useSyncExternalStore } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   Image as ImageIcon,
@@ -16,6 +16,11 @@ import {
   Maximize2,
   Eye,
   FileImage,
+  MoveDiagonal2,
+  ZoomIn,
+  ZoomOut,
+  Link2,
+  Unlink2,
 } from "lucide-react";
 import { useDocumentStore } from "../use-document-store";
 import { api } from "@/lib/api";
@@ -24,6 +29,7 @@ import { toast } from "@/lib/toast";
 interface ImageItem {
   url: string;
   caption?: string;
+  heightPx?: number;
 }
 
 interface TrashedAsset {
@@ -44,12 +50,126 @@ interface ImageBlockProps {
     caption?: string;
     images?: ImageItem[];
     mainCaption?: string;
+    syncedHeight?: number;
+    linkSizes?: boolean;
   };
   previewMode: boolean;
 }
 
+interface ImageMetrics {
+  w: number;
+  h: number;
+  transparentRatio: number;
+  edgeDensity: number;
+  canvasAnalyzed: boolean;
+}
+
+interface InspectedFigure {
+  url: string;
+  caption?: string;
+  label?: string;
+}
+
+const SYNC_HEIGHT_MIN = 80;
+const SYNC_HEIGHT_MAX = 480;
+const SYNC_PRESETS: Array<{ label: string; value: number | undefined; title: string }> = [
+  { label: "Auto", value: undefined, title: "Auto-balance all sizes" },
+  { label: "S", value: 160, title: "Sync all to 160px" },
+  { label: "M", value: 240, title: "Sync all to 240px" },
+  { label: "L", value: 340, title: "Sync all to 340px" },
+];
+
+function clampSyncHeight(val: number): number {
+  return Math.max(SYNC_HEIGHT_MIN, Math.min(SYNC_HEIGHT_MAX, Math.round(val)));
+}
+
+function sampleCanvasPixels(source: CanvasImageSource): {
+  transparentRatio: number;
+  edgeDensity: number;
+  canvasAnalyzed: boolean;
+} {
+  try {
+    const sampleSize = 64;
+    const canvas = document.createElement("canvas");
+    canvas.width = sampleSize;
+    canvas.height = sampleSize;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) {
+      return { transparentRatio: 0, edgeDensity: 0, canvasAnalyzed: false };
+    }
+
+    ctx.drawImage(source, 0, 0, sampleSize, sampleSize);
+    const { data } = ctx.getImageData(0, 0, sampleSize, sampleSize);
+    const totalPixels = sampleSize * sampleSize;
+    let transparentCount = 0;
+    let edgeCount = 0;
+    let pairs = 0;
+
+    for (let y = 0; y < sampleSize; y++) {
+      for (let x = 0; x < sampleSize; x++) {
+        const i = (y * sampleSize + x) * 4;
+        const a = data[i + 3];
+        if (a < 25) transparentCount++;
+
+        if (x + 1 < sampleSize) {
+          const j = i + 4;
+          const lum1 = (data[i] * 3 + data[i + 1] * 6 + data[i + 2]) / 10;
+          const lum2 = (data[j] * 3 + data[j + 1] * 6 + data[j + 2]) / 10;
+          const delta = Math.abs(lum1 - lum2) + Math.abs(a - data[j + 3]) * 0.5;
+          if (delta > 28) edgeCount++;
+          pairs++;
+        }
+      }
+    }
+
+    return {
+      transparentRatio: transparentCount / totalPixels,
+      edgeDensity: pairs > 0 ? edgeCount / pairs : 0,
+      canvasAnalyzed: true,
+    };
+  } catch {
+    return { transparentRatio: 0, edgeDensity: 0, canvasAnalyzed: false };
+  }
+}
+
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+
+interface FigureImgProps {
+  src: string;
+  alt: string;
+  className?: string;
+  onMeasure: (img: HTMLImageElement) => void;
+}
+
+function FigureImg({ src, alt, className, onMeasure }: FigureImgProps) {
+  const imgRef = useRef<HTMLImageElement>(null);
+  const measureRef = useRef(onMeasure);
+
+  useEffect(() => {
+    measureRef.current = onMeasure;
+  });
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      measureRef.current(el);
+    }
+  }, [src]);
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      ref={imgRef}
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      onLoad={(e) => measureRef.current(e.currentTarget)}
+      className={className}
+    />
+  );
+}
 
 export default function ImageBlock({ id, content, previewMode }: ImageBlockProps) {
   const updateBlock = useDocumentStore((state) => state.updateBlock);
@@ -61,17 +181,46 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
     () => false
   );
 
-  // Recycle Bin state
+  // Recycle Bin & Lightbox inspection state
   const [isRecycleBinOpen, setIsRecycleBinOpen] = useState(false);
   const [trashItems, setTrashItems] = useState<TrashedAsset[]>([]);
   const [loadingTrash, setLoadingTrash] = useState(false);
   const [permanentlyDeletingId, setPermanentlyDeletingId] = useState<string | null>(null);
   const [assetToDelete, setAssetToDelete] = useState<TrashedAsset | null>(null);
   const [quickLookItem, setQuickLookItem] = useState<TrashedAsset | null>(null);
+  const [inspectedFigure, setInspectedFigure] = useState<InspectedFigure | null>(null);
+  const [inspectActualSize, setInspectActualSize] = useState(false);
+
+  // Intelligent resize container, per-item DOM refs & shadow CORS probe refs
+  const figureRef = useRef<HTMLDivElement | null>(null);
+  const previewFigureRef = useRef<HTMLElement | null>(null);
+  const itemRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const dragModeLabelRef = useRef<HTMLSpanElement | null>(null);
+  const dragReadoutRef = useRef<HTMLSpanElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const corsProbedUrlsRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  const dragSessionRef = useRef<{
+    index: number;
+    isGlobal: boolean;
+    startX: number;
+    startY: number;
+    startHeight: number;
+    latestHeight: number;
+  } | null>(null);
+  const [isDraggingResize, setIsDraggingResize] = useState(false);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Lock body scroll and prevent keyboard leaks when modal/drawer is open
   useEffect(() => {
-    const shouldLock = isRecycleBinOpen || !!assetToDelete || !!quickLookItem;
+    const shouldLock = isRecycleBinOpen || !!assetToDelete || !!quickLookItem || !!inspectedFigure;
     if (shouldLock) {
       document.body.style.overflow = "hidden";
     } else {
@@ -80,7 +229,9 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (quickLookItem) {
+        if (inspectedFigure) {
+          setInspectedFigure(null);
+        } else if (quickLookItem) {
           setQuickLookItem(null);
         } else if (assetToDelete) {
           setAssetToDelete(null);
@@ -95,15 +246,18 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
       document.body.style.overflow = "";
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isRecycleBinOpen, assetToDelete, quickLookItem]);
+  }, [isRecycleBinOpen, assetToDelete, quickLookItem, inspectedFigure]);
 
   // Normalize legacy vs multi-image payload structure
-  let images: ImageItem[] = [];
-  if (Array.isArray(content.images) && content.images.length > 0) {
-    images = content.images;
-  } else if (content.url) {
-    images = [{ url: content.url, caption: content.caption || "" }];
-  }
+  const images = useMemo<ImageItem[]>(() => {
+    if (Array.isArray(content.images) && content.images.length > 0) {
+      return content.images;
+    }
+    if (content.url) {
+      return [{ url: content.url, caption: content.caption || "" }];
+    }
+    return [];
+  }, [content.images, content.url, content.caption]);
 
   const mainCaption = content.mainCaption || (content.images ? content.caption || "" : "");
 
@@ -274,13 +428,356 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
-  // Helper for responsive grid layout columns
-  const getGridColsClass = (count: number) => {
-    if (count === 1) return "grid-cols-1";
-    if (count === 2) return "grid-cols-1 sm:grid-cols-2";
-    if (count === 3) return "grid-cols-1 sm:grid-cols-3";
-    return "grid-cols-1 sm:grid-cols-2";
+  // Classify natural dimensions & visual density once loaded (with safe shadow CORS probe)
+  const [imageMetrics, setImageMetrics] = useState<Record<string, ImageMetrics>>({});
+
+  const recordDimensions = useCallback((key: string, imgEl: HTMLImageElement | null) => {
+    if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
+
+    const w = imgEl.naturalWidth;
+    const h = imgEl.naturalHeight;
+    const directSample = sampleCanvasPixels(imgEl);
+    const immediateMetrics: ImageMetrics = { w, h, ...directSample };
+
+    setImageMetrics((prev) => {
+      const existing = prev[key];
+      if (
+        existing &&
+        existing.w === immediateMetrics.w &&
+        existing.h === immediateMetrics.h &&
+        (existing.canvasAnalyzed || !immediateMetrics.canvasAnalyzed)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [key]: existing?.canvasAnalyzed ? existing : immediateMetrics,
+      };
+    });
+
+    // If direct canvas read hit CORS taint, run a silent shadow fetch probe once per URL
+    // without touching the displayed <img> (zero display failure risk even on strict origins).
+    const targetUrl = imgEl.currentSrc || imgEl.src;
+    if (
+      !directSample.canvasAnalyzed &&
+      targetUrl &&
+      !targetUrl.startsWith("data:") &&
+      !corsProbedUrlsRef.current.has(targetUrl) &&
+      typeof fetch !== "undefined" &&
+      typeof createImageBitmap !== "undefined"
+    ) {
+      corsProbedUrlsRef.current.add(targetUrl);
+      fetch(targetUrl, { mode: "cors" })
+        .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("non-ok"))))
+        .then((blob) => createImageBitmap(blob))
+        .then((bitmap) => {
+          const probed = sampleCanvasPixels(bitmap);
+          bitmap.close();
+          if (mountedRef.current && probed.canvasAnalyzed) {
+            setImageMetrics((prev) => ({
+              ...prev,
+              [key]: { w, h, ...probed },
+            }));
+          }
+        })
+        .catch(() => {
+          // Strict external host without CORS headers; keep geometric-only fallback
+        });
+    }
+  }, []);
+
+  const getImageClassification = useCallback(
+    (key: string, totalCount: number) => {
+      const dims = imageMetrics[key];
+      if (!dims || !dims.w || !dims.h) {
+        return { isSmall: false, isPortrait: false, isLogo: false, isDenseWide: false, ratio: 1 };
+      }
+      const ratio = dims.w / dims.h;
+      const isSmall = dims.w <= 220 && dims.h <= 220;
+      const isPortrait = ratio < 0.72;
+      const isLogo =
+        !isPortrait &&
+        !isSmall &&
+        dims.canvasAnalyzed &&
+        ((dims.transparentRatio >= 0.35 && dims.edgeDensity < 0.25) ||
+          (dims.transparentRatio >= 0.15 && dims.edgeDensity < 0.08));
+      // Only auto-promote wide images when proven edge-dense (e.g. commit graphs, code, schematics)
+      // so wide transparent logos stay compact beside peer items instead of forcing stacked rows.
+      const isDenseDetail = dims.canvasAnalyzed && dims.edgeDensity >= 0.16;
+      const isDenseWide = totalCount >= 2 && isDenseDetail && ratio >= 1.55;
+
+      return { isSmall, isPortrait, isLogo, isDenseWide, ratio };
+    },
+    [imageMetrics]
+  );
+
+  // Measure container width once per resize via ResizeObserver for O(N) row-fit normalization
+  const hasImages = images.length > 0;
+  useEffect(() => {
+    if (!hasImages) return;
+    const targetEl = previewMode ? previewFigureRef.current : figureRef.current;
+    if (!targetEl) return;
+
+    const measure = () => {
+      if (targetEl.clientWidth > 0) {
+        setContainerWidth(targetEl.clientWidth);
+      }
+    };
+    measure();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(targetEl);
+    return () => observer.disconnect();
+  }, [hasImages, previewMode]);
+
+  // Cancel any pending animation frame on unmount
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const isLinkedMode = content.linkSizes === true;
+  const hasCustomItemHeights = images.some((img) => typeof img.heightPx === "number");
+
+  // Compute smart baseline height for uncustomized row items using O(N) row-fit scaling
+  const resolvedSyncHeight = (() => {
+    if (isLinkedMode && typeof content.syncedHeight === "number") {
+      return clampSyncHeight(content.syncedHeight);
+    }
+
+    const baseHeight = images.length === 1 ? 340 : 230;
+    const availW = containerWidth > 0 ? Math.max(containerWidth - 32, 240) : 720;
+    if (availW < 460) {
+      return Math.min(baseHeight, Math.max(140, Math.round(availW * 0.65)));
+    }
+
+    const gap = 18;
+    let rowWidthSum = 0;
+    let rowCount = 0;
+
+    images.forEach((img, idx) => {
+      const key = `${idx}:${img.url}`;
+      const m = imageMetrics[key];
+      const cls = getImageClassification(key, images.length);
+      if (cls.isDenseWide) return;
+      rowCount++;
+      if (!m || !m.w || !m.h) {
+        rowWidthSum += baseHeight;
+        return;
+      }
+      const clampedRatio = Math.max(0.45, Math.min(2.6, m.w / m.h));
+      const itemH =
+        !isLinkedMode && typeof img.heightPx === "number"
+          ? clampSyncHeight(img.heightPx)
+          : cls.isLogo
+            ? Math.min(baseHeight, 118)
+            : baseHeight;
+      rowWidthSum += Math.min(m.w, itemH * clampedRatio);
+    });
+
+    if (rowCount >= 2 && rowCount <= 3 && rowWidthSum > 0) {
+      const needed = rowWidthSum + gap * (rowCount - 1);
+      if (needed > availW) {
+        const usableW = Math.max(180, availW - gap * (rowCount - 1));
+        const scaled = Math.round(baseHeight * (usableW / rowWidthSum));
+        if (scaled >= 150) {
+          return scaled;
+        }
+      }
+    }
+
+    return baseHeight;
+  })();
+
+  const getItemEffectiveHeight = (
+    img: ImageItem,
+    cls: { isLogo: boolean; isDenseWide: boolean; ratio: number }
+  ): number => {
+    if (isLinkedMode) {
+      return resolvedSyncHeight;
+    }
+    if (typeof img.heightPx === "number") {
+      return clampSyncHeight(img.heightPx);
+    }
+    if (cls.isLogo) {
+      return Math.min(resolvedSyncHeight, 118);
+    }
+    if (cls.isDenseWide) {
+      const availW = containerWidth > 0 ? Math.max(containerWidth - 36, 300) : 700;
+      const idealH = Math.round(availW / Math.max(1.55, Math.min(2.6, cls.ratio)));
+      return Math.min(340, Math.max(resolvedSyncHeight, idealH));
+    }
+    return resolvedSyncHeight;
   };
+
+  const applyDragPreview = useCallback(
+    (index: number, isGlobal: boolean, heightPx: number) => {
+      if (isGlobal) {
+        if (figureRef.current) {
+          figureRef.current.style.setProperty("--fig-sync-h", `${heightPx}px`);
+        }
+        Object.values(itemRefs.current).forEach((el) => {
+          el?.style.setProperty("--item-h", `${heightPx}px`);
+        });
+      } else {
+        itemRefs.current[index]?.style.setProperty("--item-h", `${heightPx}px`);
+      }
+
+      if (dragModeLabelRef.current) {
+        dragModeLabelRef.current.textContent = isGlobal
+          ? "All Synced"
+          : `Image (${String.fromCharCode(97 + index)})`;
+      }
+      if (dragReadoutRef.current) {
+        dragReadoutRef.current.textContent = `${heightPx}px`;
+      }
+    },
+    []
+  );
+
+  const commitGlobalSyncHeight = (nextHeight: number | undefined) => {
+    updateBlock(id, { linkSizes: true, syncedHeight: nextHeight });
+  };
+
+  const updateSubImageHeight = (index: number, nextHeight: number | undefined) => {
+    const nextImages = images.map((item, idx) => {
+      if (idx !== index) return item;
+      if (nextHeight === undefined) {
+        const { heightPx: _removed, ...rest } = item;
+        return rest;
+      }
+      return { ...item, heightPx: nextHeight };
+    });
+    updateBlock(id, {
+      images: nextImages,
+      url: nextImages[0]?.url || "",
+      linkSizes: false,
+    });
+  };
+
+  const resetAllSizesToSmartAuto = () => {
+    const cleanImages = images.map(({ heightPx: _removed, ...rest }) => rest);
+    updateBlock(id, {
+      images: cleanImages,
+      url: cleanImages[0]?.url || "",
+      syncedHeight: undefined,
+      linkSizes: false,
+    });
+  };
+
+  const toggleLinkMode = () => {
+    if (isLinkedMode) {
+      updateBlock(id, { linkSizes: false, syncedHeight: undefined });
+    } else {
+      updateBlock(id, {
+        linkSizes: true,
+        syncedHeight: content.syncedHeight ?? resolvedSyncHeight,
+      });
+    }
+  };
+
+  const openInspectModal = (img: ImageItem, idx: number, defaultActualSize = false) => {
+    setInspectActualSize(defaultActualSize);
+    setInspectedFigure({
+      url: img.url,
+      caption: img.caption || mainCaption || `Figure item ${idx + 1}`,
+      label: images.length > 1 ? `(${String.fromCharCode(97 + idx)})` : undefined,
+    });
+  };
+
+  // 60fps pointer-capture resize handlers: single image by default, or all when Sync All / Shift
+  const handleResizePointerDown = (
+    idx: number,
+    currentHeight: number,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    const isGlobal = isLinkedMode || e.shiftKey;
+    dragSessionRef.current = {
+      index: idx,
+      isGlobal,
+      startX: e.clientX,
+      startY: e.clientY,
+      startHeight: currentHeight,
+      latestHeight: currentHeight,
+    };
+    setIsDraggingResize(true);
+    applyDragPreview(idx, isGlobal, currentHeight);
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const session = dragSessionRef.current;
+    if (!session) return;
+
+    const dx = e.clientX - session.startX;
+    const dy = e.clientY - session.startY;
+    const dominantDelta = Math.abs(dx) > Math.abs(dy) ? dx * 0.65 : dy;
+    const nextHeight = clampSyncHeight(session.startHeight + dominantDelta);
+
+    if (nextHeight === session.latestHeight) return;
+    session.latestHeight = nextHeight;
+
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+    }
+    rafRef.current = requestAnimationFrame(() => {
+      applyDragPreview(session.index, session.isGlobal, nextHeight);
+      rafRef.current = null;
+    });
+  };
+
+  const finishResizeSession = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const session = dragSessionRef.current;
+    if (!session) return;
+    dragSessionRef.current = null;
+
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsDraggingResize(false);
+
+    if (session.isGlobal) {
+      commitGlobalSyncHeight(session.latestHeight);
+    } else {
+      updateSubImageHeight(session.index, session.latestHeight);
+    }
+  };
+
+  const handleResizeKeyDown = (
+    idx: number,
+    currentHeight: number,
+    e: React.KeyboardEvent<HTMLButtonElement>
+  ) => {
+    const isGlobal = isLinkedMode || e.shiftKey;
+    if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const nextH = clampSyncHeight(currentHeight - 16);
+      if (isGlobal) commitGlobalSyncHeight(nextH);
+      else updateSubImageHeight(idx, nextH);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const nextH = clampSyncHeight(currentHeight + 16);
+      if (isGlobal) commitGlobalSyncHeight(nextH);
+      else updateSubImageHeight(idx, nextH);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      if (isLinkedMode) commitGlobalSyncHeight(undefined);
+      else updateSubImageHeight(idx, undefined);
+    }
+  };
+
+  const syncVarStyle = { "--fig-sync-h": `${resolvedSyncHeight}px` } as React.CSSProperties;
 
   // --- PREVIEW MODE ---
   if (previewMode) {
@@ -293,32 +790,71 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
     }
 
     return (
-      <figure className="flex flex-col items-center justify-center my-6 gap-3 w-full">
-        {/* Multi-Image Side-by-Side Responsive Grid */}
-        <div className={`grid ${getGridColsClass(images.length)} gap-4 w-full items-start`}>
-          {images.map((img, idx) => (
-            <div key={idx} className="flex flex-col items-center gap-1.5 w-full">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={img.url}
-                alt={img.caption || `Figure item ${idx + 1}`}
-                className="w-full max-h-[700px] object-contain rounded-lg border border-border/60 shadow-xs"
-              />
-              {img.caption && (
-                <span className="text-[11px] text-muted-foreground font-medium text-center italic leading-tight px-1">
-                  ({String.fromCharCode(97 + idx)}) {img.caption}
-                </span>
-              )}
-            </div>
-          ))}
+      <figure
+        ref={previewFigureRef}
+        style={syncVarStyle}
+        className="journal-figure flex flex-col items-center justify-center my-5 gap-2.5 w-full"
+      >
+        {/* Multi-Image Intelligent Adaptive Layout */}
+        <div className="journal-figure-grid" data-count={images.length}>
+          {images.map((img, idx) => {
+            const metricKey = `${idx}:${img.url}`;
+            const cls = getImageClassification(metricKey, images.length);
+            const itemH = getItemEffectiveHeight(img, cls);
+            const itemStyle = { "--item-h": `${itemH}px` } as React.CSSProperties;
+
+            return (
+              <div
+                key={metricKey}
+                style={itemStyle}
+                className={`journal-figure-item group relative ${
+                  cls.isLogo ? "is-logo" : ""
+                } ${cls.isDenseWide ? "is-dense-wide" : ""}`}
+              >
+                <div
+                  onClick={() => openInspectModal(img, idx, cls.isDenseWide)}
+                  className="group/img relative inline-flex items-center justify-center max-w-full rounded-lg cursor-zoom-in"
+                >
+                  <FigureImg
+                    src={img.url}
+                    alt={img.caption || `Figure item ${idx + 1}`}
+                    onMeasure={(el) => recordDimensions(metricKey, el)}
+                    className="journal-figure-img rounded-lg border border-border/50 shadow-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openInspectModal(img, idx, cls.isDenseWide);
+                    }}
+                    aria-label={`Inspect ${img.caption || `figure item ${idx + 1}`} at full resolution`}
+                    title="Inspect 1:1 full resolution"
+                    className="journal-figure-resize-ui absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-zinc-900/75 hover:bg-primary px-2 py-0.5 text-[10px] font-medium text-white opacity-0 group-hover/img:opacity-100 focus-visible:opacity-100 transition-opacity shadow-sm cursor-pointer"
+                  >
+                    <Maximize2 className="size-2.5" />
+                    <span>1:1</span>
+                  </button>
+                </div>
+                {img.caption && (
+                  <span className="text-[11px] text-muted-foreground font-medium text-center italic leading-tight px-1">
+                    {images.length > 1
+                      ? `(${String.fromCharCode(97 + idx)}) ${img.caption}`
+                      : img.caption}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Main Overall Figure Group Caption */}
         {mainCaption && (
-          <figcaption className="text-xs text-muted-foreground/90 font-semibold text-center max-w-[90%] mt-1">
+          <figcaption className="text-xs text-muted-foreground/90 font-semibold text-center max-w-[90%] mt-0.5">
             {mainCaption}
           </figcaption>
         )}
+
+        {renderInspectLightboxPortal()}
       </figure>
     );
   }
@@ -373,16 +909,102 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
     );
   }
 
-  // --- EDIT MODE: GALLERY WITH INDIVIDUAL & MAIN CAPTIONS ---
+  // --- EDIT MODE: COMPACT FLATTENED GALLERY WITH SMART & INDEPENDENT RESIZE ---
   return (
-    <div className="flex flex-col gap-4 w-full border border-border p-4 rounded-xl bg-card shadow-sm">
-      {/* Header bar with Add Image and Recycle Bin button */}
-      <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
-        <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-          <ImageIcon className="size-3.5" /> Multi-Image Gallery ({images.length} {images.length === 1 ? "Image" : "Images"})
-        </span>
-        <div className="flex items-center gap-2">
+    <div
+      ref={figureRef}
+      style={syncVarStyle}
+      className="journal-figure flex flex-col gap-3.5 w-full border border-border p-3.5 sm:p-4 rounded-xl bg-card shadow-xs"
+    >
+      {/* Header bar with Independent/Sync toggle, Quick Presets, Recycle Bin, and Add Image */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+            <ImageIcon className="size-3.5 shrink-0" />
+            <span>
+              Multi-Image Gallery ({images.length} {images.length === 1 ? "Image" : "Images"})
+            </span>
+          </span>
+
+          {/* Live height indicator during corner-handle drag */}
+          <span
+            className={`journal-figure-resize-ui inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary border border-primary/25 px-2 py-0.5 text-[10px] font-semibold transition-opacity ${
+              isDraggingResize ? "opacity-100" : "hidden"
+            }`}
+          >
+            <span ref={dragModeLabelRef}>Height</span>
+            <span>·</span>
+            <span ref={dragReadoutRef}>{resolvedSyncHeight}px</span>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Independent vs Sync-All toggle (only shown when 2+ images) */}
+          {images.length >= 2 && (
+            <button
+              type="button"
+              onClick={toggleLinkMode}
+              title={
+                isLinkedMode
+                  ? "Linked: resizing one image updates all together. Click to resize independently."
+                  : "Smart Independent: resize any image individually (hold Shift+drag or click to sync all)."
+              }
+              className={`journal-figure-resize-ui flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+                isLinkedMode
+                  ? "bg-primary/10 text-primary border-primary/30"
+                  : "text-muted-foreground hover:text-foreground border-border/60 hover:bg-muted/40"
+              }`}
+            >
+              {isLinkedMode ? <Link2 className="size-3.5" /> : <Unlink2 className="size-3.5" />}
+              <span>{isLinkedMode ? "Linked" : "Independent"}</span>
+            </button>
+          )}
+
+          {/* Synchronized height presets when Linked, or 1-click Reset when custom heights exist */}
+          {isLinkedMode ? (
+            <div
+              role="group"
+              aria-label="Synchronized figure size"
+              className="journal-figure-resize-ui inline-flex items-center rounded-lg bg-muted/60 p-0.5 border border-border/60"
+            >
+              {SYNC_PRESETS.map((preset) => {
+                const isSelected =
+                  preset.value === undefined
+                    ? typeof content.syncedHeight !== "number"
+                    : content.syncedHeight === preset.value;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    title={preset.title}
+                    onClick={() => commitGlobalSyncHeight(preset.value)}
+                    className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all cursor-pointer ${
+                      isSelected
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            hasCustomItemHeights && (
+              <button
+                type="button"
+                onClick={resetAllSizesToSmartAuto}
+                title="Reset all custom image sizes back to Smart Auto layout"
+                className="journal-figure-resize-ui flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground px-2 py-1 rounded-lg border border-border/60 hover:bg-muted/40 transition-all cursor-pointer"
+              >
+                <RotateCcw className="size-3" />
+                <span>Smart Auto</span>
+              </button>
+            )
+          )}
+
           <button
+            type="button"
             onClick={() => setIsRecycleBinOpen(true)}
             className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground px-2.5 py-1 rounded-lg border border-border/60 hover:bg-muted/40 transition-all cursor-pointer"
           >
@@ -410,47 +1032,105 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
         </div>
       </div>
 
-      {/* Side-by-side Image Cards Grid */}
-      <div className={`grid ${getGridColsClass(images.length)} gap-4 w-full`}>
-        {images.map((img, idx) => (
-          <div
-            key={idx}
-            className="group relative flex flex-col gap-2 p-2 rounded-xl border border-border/60 bg-muted/20 hover:bg-muted/40 transition-all"
-          >
-            {/* Delete sub-image button overlay (moves to recycle bin) */}
-            <button
-              onClick={() => removeImage(idx)}
-              title="Move image to Recycle Bin"
-              className="absolute top-3 right-3 z-10 p-1.5 rounded-full bg-black/60 hover:bg-rose-600 text-white opacity-0 group-hover:opacity-100 transition-all cursor-pointer shadow-md"
+      {/* Flattened intelligent adaptive layout */}
+      <div className="journal-figure-grid" data-count={images.length}>
+        {images.map((img, idx) => {
+          const metricKey = `${idx}:${img.url}`;
+          const cls = getImageClassification(metricKey, images.length);
+          const itemH = getItemEffectiveHeight(img, cls);
+          const itemStyle = { "--item-h": `${itemH}px` } as React.CSSProperties;
+
+          return (
+            <div
+              key={metricKey}
+              ref={(el) => {
+                itemRefs.current[idx] = el;
+              }}
+              style={itemStyle}
+              className={`journal-figure-item group relative ${
+                cls.isLogo ? "is-logo" : ""
+              } ${cls.isDenseWide ? "is-dense-wide" : ""}`}
             >
-              <Trash2 className="size-3.5" />
-            </button>
+              {/* Shrink-wrapped transparent-friendly preview slot */}
+              <div
+                className={`group/media relative inline-flex items-center justify-center max-w-full rounded-lg journal-figure-checker ring-1 ring-border/40 ${
+                  cls.isSmall ? "px-3 py-2" : "p-1.5"
+                }`}
+              >
+                <FigureImg
+                  src={img.url}
+                  alt={img.caption || `Sub-image ${idx + 1}`}
+                  onMeasure={(el) => recordDimensions(metricKey, el)}
+                  className="journal-figure-img rounded-md"
+                />
 
-            {/* Sub-image preview */}
-            <div className="relative w-full overflow-hidden rounded-lg bg-background flex items-center justify-center border border-border/40 min-h-[160px] max-h-[400px]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={img.url}
-                alt={img.caption || `Sub-image ${idx + 1}`}
-                className="w-full h-full max-h-[380px] object-contain rounded-lg"
-              />
-            </div>
+                {/* 1:1 Inspect button (top-left) */}
+                <button
+                  type="button"
+                  onClick={() => openInspectModal(img, idx, cls.isDenseWide)}
+                  aria-label={`Inspect image (${String.fromCharCode(97 + idx)}) at full resolution`}
+                  title="Inspect 1:1 full resolution"
+                  className="journal-figure-resize-ui absolute -top-2 -left-2 z-10 p-1.5 rounded-full bg-zinc-900/80 hover:bg-primary text-white opacity-90 sm:opacity-0 sm:group-hover/media:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer shadow-md"
+                >
+                  <Maximize2 className="size-3" />
+                </button>
 
-            {/* Individual Sub-Caption Input */}
-            <div className="flex items-center gap-1.5 px-1">
-              <span className="text-[11px] font-bold text-muted-foreground/70 shrink-0">
-                ({String.fromCharCode(97 + idx)})
-              </span>
-              <input
-                type="text"
-                value={img.caption || ""}
-                onChange={(e) => updateSubCaption(idx, e.target.value)}
-                placeholder={`Sub-caption for image (${String.fromCharCode(97 + idx)})...`}
-                className="w-full text-xs font-medium bg-transparent border-0 border-b border-border/40 hover:border-border focus:border-primary focus:ring-0 focus:outline-none py-0.5 transition-all placeholder:text-muted-foreground/40"
-              />
+                {/* Delete sub-image button (top-right, moves to recycle bin) */}
+                <button
+                  type="button"
+                  onClick={() => removeImage(idx)}
+                  aria-label={`Move image (${String.fromCharCode(97 + idx)}) to Recycle Bin`}
+                  title="Move image to Recycle Bin"
+                  className="journal-figure-resize-ui absolute -top-2 -right-2 z-10 p-1.5 rounded-full bg-zinc-900/80 hover:bg-rose-600 text-white opacity-90 sm:opacity-0 sm:group-hover/media:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer shadow-md"
+                >
+                  <Trash2 className="size-3" />
+                </button>
+
+                {/* Corner resize handle (resizes ONLY this image unless Linked or Shift+Drag) */}
+                <button
+                  type="button"
+                  role="slider"
+                  aria-label={`Resize image (${String.fromCharCode(97 + idx)}) height (currently ${itemH}px)`}
+                  aria-valuemin={SYNC_HEIGHT_MIN}
+                  aria-valuemax={SYNC_HEIGHT_MAX}
+                  aria-valuenow={itemH}
+                  title={
+                    isLinkedMode
+                      ? "Drag to resize all images together (double-click to reset)"
+                      : "Drag to resize this image only (double-click to reset, Shift+drag to sync all)"
+                  }
+                  onPointerDown={(e) => handleResizePointerDown(idx, itemH, e)}
+                  onPointerMove={handleResizePointerMove}
+                  onPointerUp={finishResizeSession}
+                  onPointerCancel={finishResizeSession}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    if (isLinkedMode) commitGlobalSyncHeight(undefined);
+                    else updateSubImageHeight(idx, undefined);
+                  }}
+                  onKeyDown={(e) => handleResizeKeyDown(idx, itemH, e)}
+                  className="journal-figure-resize-ui touch-none absolute -bottom-2 -right-2 z-10 p-1.5 rounded-full bg-background/95 hover:bg-primary hover:text-primary-foreground text-muted-foreground border border-border/80 opacity-85 sm:opacity-0 sm:group-hover/media:opacity-100 focus-visible:opacity-100 transition-all cursor-nwse-resize shadow-sm"
+                >
+                  <MoveDiagonal2 className="size-3" />
+                </button>
+              </div>
+
+              {/* Individual Sub-Caption Input */}
+              <div className="flex items-center gap-1.5 w-full min-w-[160px] max-w-[300px] px-1">
+                <span className="text-[11px] font-bold text-muted-foreground/70 shrink-0">
+                  ({String.fromCharCode(97 + idx)})
+                </span>
+                <input
+                  type="text"
+                  value={img.caption || ""}
+                  onChange={(e) => updateSubCaption(idx, e.target.value)}
+                  placeholder={`Sub-caption for image (${String.fromCharCode(97 + idx)})...`}
+                  className="w-full text-xs font-medium bg-transparent border-0 border-b border-border/40 hover:border-border focus:border-primary focus:ring-0 focus:outline-none py-0.5 transition-all placeholder:text-muted-foreground/40"
+                />
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {errorMsg && <p className="text-[11px] text-destructive font-medium">{errorMsg}</p>}
@@ -467,12 +1147,86 @@ export default function ImageBlock({ id, content, previewMode }: ImageBlockProps
         />
       </div>
 
-      {/* Portal-Mounted Recycle Bin Drawer, Quick Look & Deletion Modals */}
+      {/* Portal-Mounted Lightbox, Recycle Bin Drawer, Quick Look & Deletion Modals */}
+      {renderInspectLightboxPortal()}
       {renderRecycleBinPortal()}
       {renderQuickLookPortal()}
       {renderPermanentDeletePortal()}
     </div>
   );
+
+  // --- 1:1 FIGURE INSPECTION LIGHTBOX (ZERO-DEPENDENCY PORTAL) ---
+  function renderInspectLightboxPortal() {
+    if (!inspectedFigure || !mounted || typeof document === "undefined") return null;
+
+    return createPortal(
+      <div
+        className="fixed inset-0 z-[1050] flex flex-col items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-150 select-none"
+        onClick={() => setInspectedFigure(null)}
+      >
+        <div
+          className="w-full max-w-5xl flex items-center justify-between gap-3 pb-3 text-white"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Maximize2 className="size-4 text-primary shrink-0" />
+            <span className="text-xs sm:text-sm font-semibold truncate">
+              {inspectedFigure.label ? `${inspectedFigure.label} ` : ""}
+              {inspectedFigure.caption}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setInspectActualSize((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-all cursor-pointer"
+            >
+              {inspectActualSize ? (
+                <>
+                  <ZoomOut className="size-3.5" />
+                  <span>Fit Screen</span>
+                </>
+              ) : (
+                <>
+                  <ZoomIn className="size-3.5" />
+                  <span>1:1 Actual Size</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setInspectedFigure(null)}
+              aria-label="Close figure inspection"
+              className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          className={`relative max-h-[84vh] max-w-[94vw] rounded-2xl border border-white/15 bg-zinc-950/90 shadow-2xl p-3 ${
+            inspectActualSize
+              ? "overflow-auto"
+              : "flex items-center justify-center overflow-hidden"
+          }`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={inspectedFigure.url}
+            alt={inspectedFigure.caption || "Full resolution inspection"}
+            className={
+              inspectActualSize
+                ? "block max-w-none w-auto h-auto rounded-lg"
+                : "block max-h-[78vh] max-w-full w-auto h-auto object-contain rounded-lg"
+            }
+          />
+        </div>
+      </div>,
+      document.body
+    );
+  }
 
   // --- RECYCLE BIN FLOATING STUDIO SHEET (PORTAL-MOUNTED) ---
   function renderRecycleBinPortal() {
