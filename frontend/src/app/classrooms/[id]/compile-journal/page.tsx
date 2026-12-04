@@ -733,9 +733,16 @@ export default function CompileJournalPage({ params }: PageProps) {
                   No observation data recorded for this practical experiment.
                 </div>
               ) : (
-                <div className="flex flex-col gap-6">
+                <div className="flex flex-col gap-6 print:block">
                   {blocks.map((block: any) => (
-                    <div key={block.id} className="page-break-avoid">
+                    <div
+                      key={block.id}
+                      className={
+                        block.type === "page_break"
+                          ? "page-break-after print:block print:h-px print:m-0 print:p-0"
+                          : "page-break-avoid print:mb-6"
+                      }
+                    >
                       <BlockRenderer
                         id={block.id}
                         type={block.type}

@@ -50,22 +50,22 @@ export default function BlockRenderer({ id, type, content, previewMode, allBlock
     case "page_break":
       if (previewMode) {
         return (
-          <div className="relative flex items-center justify-center my-8 select-none print:hidden">
-            <div className="absolute inset-0 flex items-center" aria-hidden="true">
+          <div className="page-break-after relative flex items-center justify-center my-8 select-none print:block print:h-px print:my-0 print:p-0 print:border-0 print:bg-transparent">
+            <div className="absolute inset-0 flex items-center print:hidden" aria-hidden="true">
               <div className="w-full border-t border-dashed border-primary/20"></div>
             </div>
-            <span className="relative px-3 bg-background text-[10px] font-bold tracking-wider text-primary/45 uppercase border border-primary/15 rounded-full py-0.5">
+            <span className="relative px-3 bg-background text-[10px] font-bold tracking-wider text-primary/45 uppercase border border-primary/15 rounded-full py-0.5 print:hidden">
               Page Break
             </span>
           </div>
         );
       }
       return (
-        <div className="relative flex items-center justify-center my-6 select-none">
-          <div className="absolute inset-0 flex items-center" aria-hidden="true">
+        <div className="page-break-after relative flex items-center justify-center my-6 select-none print:block print:h-px print:my-0 print:p-0 print:border-0 print:bg-transparent">
+          <div className="absolute inset-0 flex items-center print:hidden" aria-hidden="true">
             <div className="w-full border-t border-dashed border-primary/30"></div>
           </div>
-          <span className="relative px-3 bg-muted text-[10px] font-bold tracking-wider text-primary/50 uppercase border border-primary/20 rounded-full py-0.5 shadow-xs">
+          <span className="relative px-3 bg-muted text-[10px] font-bold tracking-wider text-primary/50 uppercase border border-primary/20 rounded-full py-0.5 shadow-xs print:hidden">
             PDF Page Break
           </span>
         </div>

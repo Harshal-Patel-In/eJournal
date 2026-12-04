@@ -765,7 +765,7 @@ export default function EditorPage({ params }: PageProps) {
   const canUnsubmit = (status === "submitted" || status === "late_submitted") && !isTeacher && !isPastDeadline;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-100/70 dark:bg-zinc-950 bg-textured-workspace text-foreground selection:bg-primary/10 relative">
+    <div className="flex min-h-screen flex-col print:block print:min-h-0 bg-slate-100/70 dark:bg-zinc-950 bg-textured-workspace text-foreground selection:bg-primary/10 relative">
       {/* Editor Header Toolbar */}
       <EditorToolbar
         classroomId={classroomId}
@@ -877,7 +877,7 @@ export default function EditorPage({ params }: PageProps) {
         blocks={blocks}
       />
 
-      <div className={`flex-1 flex w-full relative pt-16 print:pt-0 ${
+      <div className={`flex-1 flex w-full relative pt-16 print:block print:pt-0 ${
         isTeacher && showReviewDrawer ? "justify-center px-4 gap-6" : "justify-center"
       }`}>
         {/* Floating Toolbox (Students Only - Desktop) */}
@@ -897,7 +897,7 @@ export default function EditorPage({ params }: PageProps) {
         )}
 
         {/* Editor Main Canvas Wrapper (Guaranteed Full Width on Mobile/Tablet) */}
-        <main id="main-content" className={`editor-content flex-1 w-full max-w-4xl py-6 flex flex-col gap-6 relative z-10 print:p-0 print:m-0 print:max-w-none print:w-full pb-28 md:pb-8 ${
+        <main id="main-content" className={`editor-content flex-1 w-full max-w-4xl py-6 flex flex-col gap-6 relative z-10 print:block print:p-0 print:m-0 print:max-w-none print:w-full pb-28 md:pb-8 ${
           isTeacher && showReviewDrawer ? "lg:px-2 mx-auto px-3 sm:px-6 lg:px-8" : "mx-auto px-3 sm:px-6 lg:px-8"
         }`}>
           <h1 className="sr-only print:hidden">
@@ -1148,7 +1148,7 @@ export default function EditorPage({ params }: PageProps) {
           )}
 
           {/* Paper Sheet Document Canvas Container */}
-          <div className="w-full bg-white dark:bg-zinc-900/90 border border-slate-200/80 dark:border-zinc-800/80 shadow-2xl rounded-2xl p-4 sm:p-8 md:p-12 min-h-[850px] flex flex-col gap-6">
+          <div className="w-full bg-white dark:bg-zinc-900/90 border border-slate-200/80 dark:border-zinc-800/80 shadow-2xl rounded-2xl p-4 sm:p-8 md:p-12 min-h-[850px] flex flex-col gap-6 print:block print:border-none print:shadow-none print:rounded-none print:p-0 print:min-h-0">
             {/* Academic Institutional Journal Metadata Header */}
             {isTeacher && (
               <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-zinc-800/50 border border-slate-200/90 dark:border-zinc-700/60 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-xs select-none shadow-2xs">
@@ -1210,7 +1210,7 @@ export default function EditorPage({ params }: PageProps) {
                   <div
                     ref={providedDroppable.innerRef}
                     {...providedDroppable.droppableProps}
-                    className="flex flex-col gap-4 w-full select-text"
+                    className="flex flex-col gap-4 w-full select-text print:block"
                   >
                     {blocks.map((block, idx) => {
                       const blockAnns = safeAnnotations.filter((a) => a.blockId === block.id);
@@ -1226,7 +1226,11 @@ export default function EditorPage({ params }: PageProps) {
                         >
                           {(providedDraggable) => (
                             <div
-                              className={`flex flex-col relative group/block rounded-lg transition-all ${
+                              className={`flex flex-col relative group/block rounded-lg transition-all print:block ${
+                                block.type === "page_break"
+                                  ? "page-break-after print:h-px print:m-0 print:p-0"
+                                  : "print:mb-4"
+                              } ${
                                 hasAnnotations
                                   ? `border-l-[3px] ${borderAccent} pl-3`
                                   : ""
