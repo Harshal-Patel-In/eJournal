@@ -1,9 +1,14 @@
 "use client";
 
+import React, { useCallback, useRef } from "react";
 import { Award } from "lucide-react";
 import { useDocumentStore } from "../use-document-store";
 import { applyMathShortcuts } from "@/lib/math-shortcuts";
 import { InlineMathText } from "@/components/inline-math-text";
+import {
+  useSymbolSuggestion,
+  SymbolSuggestionPill,
+} from "@/components/editor/use-symbol-suggestion";
 
 interface ResultBlockProps {
   id: string;
@@ -16,6 +21,26 @@ interface ResultBlockProps {
 export default function ResultBlock({ id, content, previewMode }: ResultBlockProps) {
   const updateBlock = useDocumentStore((state) => state.updateBlock);
   const text = content.text || "";
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const {
+    activeSuggestion,
+    coords,
+    syncCaretFromInput,
+    handleTextareaChange,
+    acceptSuggestion,
+    handleSuggestionKeyDown,
+    resetSuggestion,
+    setIsComposing,
+  } = useSymbolSuggestion({
+    text,
+    textareaRef,
+    onCommitText: useCallback(
+      (nextText: string) => updateBlock(id, { text: nextText }),
+      [id, updateBlock]
+    ),
+    disabled: previewMode,
+  });
 
   if (previewMode) {
     return (
@@ -35,16 +60,36 @@ export default function ResultBlock({ id, content, previewMode }: ResultBlockPro
       <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5 mb-1">
         <Award className="size-3.5" /> Result Block
       </span>
-      <textarea
-        value={text}
-        onChange={(e) => {
-          const val = applyMathShortcuts(e.target.value);
-          updateBlock(id, { text: val });
-        }}
-        placeholder="Enter final calculation results, validation outcomes, or deductions..."
-        rows={3}
-        className="w-full bg-transparent border-0 border-b border-emerald-200/30 dark:border-emerald-900/10 focus:border-emerald-500/50 focus:ring-0 focus:outline-none text-sm py-1 transition-all resize-none font-semibold text-emerald-900 dark:text-emerald-200"
-      />
+      <div className="relative w-full">
+        <SymbolSuggestionPill
+          suggestion={activeSuggestion}
+          coords={coords}
+          onAccept={acceptSuggestion}
+        />
+        <textarea
+          ref={textareaRef}
+          value={text}
+          onChange={(e) => handleTextareaChange(e, applyMathShortcuts)}
+          onCompositionStart={() => setIsComposing(true)}
+          onCompositionEnd={(e) => {
+            setIsComposing(false);
+            handleTextareaChange(
+              e as unknown as React.ChangeEvent<HTMLTextAreaElement>,
+              applyMathShortcuts
+            );
+          }}
+          onSelect={(e) => syncCaretFromInput(e.currentTarget)}
+          onMouseUp={(e) => syncCaretFromInput(e.currentTarget)}
+          onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
+          onKeyDown={(e) => {
+            handleSuggestionKeyDown(e);
+          }}
+          onBlur={() => setTimeout(resetSuggestion, 150)}
+          placeholder="Enter final calculation results, validation outcomes, or deductions..."
+          rows={3}
+          className="w-full bg-transparent border-0 border-b border-emerald-200/30 dark:border-emerald-900/10 focus:border-emerald-500/50 focus:ring-0 focus:outline-none text-sm py-1 transition-all resize-none font-semibold text-emerald-900 dark:text-emerald-200"
+        />
+      </div>
     </div>
   );
 }

@@ -1,7 +1,15 @@
 /**
- * Utility helper functions for math auto-completion and auto-replace shortcuts
- * inside text-based document blocks (Paragraph, Heading, Observation).
+ * Utility helper functions for math auto-completion and opt-in symbol suggestions
+ * inside text-based document blocks (Paragraph, Heading, Observation, Result, Table).
  */
+
+export interface SymbolSuggestion {
+  word: string;
+  symbol: string;
+  label: string;
+  start: number;
+  end: number;
+}
 
 const SUPERSCRIPTS: Record<string, string> = {
   "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
@@ -16,28 +24,104 @@ const SUBSCRIPTS: Record<string, string> = {
   "a": "ₐ", "e": "ₑ", "h": "ₕ", "i": "ᵢ", "j": "ⱼ", "k": "ₖ", "l": "ₗ", "m": "ₘ", "n": "ₙ", "o": "ₒ", "p": "ₚ", "r": "ᵣ", "s": "ₛ", "t": "ₜ", "u": "ᵤ", "v": "ᵥ", "x": "ₓ", "y": "ᵧ"
 };
 
-const REPLACEMENT_RULES = [
+/**
+ * Unambiguous rules applied immediately during typing.
+ * Bare English words like "pi", "alpha", "mu", etc. are intentionally excluded
+ * so normal vocabulary (e.g. "pipette", "alphabet", "multiple") is never corrupted.
+ */
+const UNAMBIGUOUS_REPLACEMENT_RULES = [
   { pattern: /sqrt\(([^)]*)\)/g, replacement: "√$1" },
-  { pattern: /\balpha\b/g, replacement: "α" },
-  { pattern: /\bbeta\b/g, replacement: "β" },
-  { pattern: /\bgamma\b/g, replacement: "γ" },
-  { pattern: /\btheta\b/g, replacement: "θ" },
-  { pattern: /\bpi\b/g, replacement: "π" },
-  { pattern: /\bmu\b/g, replacement: "μ" },
-  { pattern: /\bsigma\b/g, replacement: "σ" },
-  { pattern: /\blambda\b/g, replacement: "λ" },
-  { pattern: /\bomega\b/g, replacement: "ω" },
-  { pattern: /\bOmega\b/g, replacement: "Ω" },
-  { pattern: /\bdelta\b/g, replacement: "δ" },
-  { pattern: /\bDelta\b/g, replacement: "Δ" },
-  { pattern: /\binfty\b/g, replacement: "∞" },
   { pattern: /<=/g, replacement: "≤" },
   { pattern: />=/g, replacement: "≥" },
   { pattern: /!=/g, replacement: "≠" },
-  { pattern: /->/g, replacement: "→" },
   { pattern: /<->/g, replacement: "↔" },
+  { pattern: /->/g, replacement: "→" },
   { pattern: /\+\/-/g, replacement: "±" },
+  // Explicit backslash triggers still convert cleanly once delimited by whitespace
+  { pattern: /\\alpha(?=\s)/g, replacement: "α" },
+  { pattern: /\\beta(?=\s)/g, replacement: "β" },
+  { pattern: /\\gamma(?=\s)/g, replacement: "γ" },
+  { pattern: /\\theta(?=\s)/g, replacement: "θ" },
+  { pattern: /\\pi(?=\s)/g, replacement: "π" },
+  { pattern: /\\mu(?=\s)/g, replacement: "μ" },
+  { pattern: /\\sigma(?=\s)/g, replacement: "σ" },
+  { pattern: /\\Sigma(?=\s)/g, replacement: "Σ" },
+  { pattern: /\\lambda(?=\s)/g, replacement: "λ" },
+  { pattern: /\\omega(?=\s)/g, replacement: "ω" },
+  { pattern: /\\Omega(?=\s)/g, replacement: "Ω" },
+  { pattern: /\\delta(?=\s)/g, replacement: "δ" },
+  { pattern: /\\Delta(?=\s)/g, replacement: "Δ" },
+  { pattern: /\\phi(?=\s)/g, replacement: "φ" },
+  { pattern: /\\infty(?=\s)/g, replacement: "∞" },
 ];
+
+/**
+ * Opt-in word-to-symbol suggestion dictionary displayed non-destructively above/below the caret.
+ */
+export const WORD_SYMBOL_SUGGESTIONS: Record<string, { symbol: string; label: string }> = {
+  alpha: { symbol: "α", label: "alpha" },
+  beta: { symbol: "β", label: "beta" },
+  gamma: { symbol: "γ", label: "gamma" },
+  delta: { symbol: "δ", label: "delta" },
+  Delta: { symbol: "Δ", label: "Delta" },
+  theta: { symbol: "θ", label: "theta" },
+  pi: { symbol: "π", label: "pi" },
+  mu: { symbol: "μ", label: "mu" },
+  sigma: { symbol: "σ", label: "sigma" },
+  Sigma: { symbol: "Σ", label: "Sigma" },
+  lambda: { symbol: "λ", label: "lambda" },
+  omega: { symbol: "ω", label: "omega" },
+  Omega: { symbol: "Ω", label: "Omega" },
+  phi: { symbol: "φ", label: "phi" },
+  infty: { symbol: "∞", label: "infinity" },
+  deg: { symbol: "°", label: "degree" },
+};
+
+/**
+ * Detects whether the word ending directly at `caretIndex` matches a mathematical/scientific
+ * symbol spelling. Returns null inside `$...$` math spans, mid-word edits, or after whitespace.
+ */
+export function detectSymbolSuggestion(
+  text: string,
+  caretIndex: number
+): SymbolSuggestion | null {
+  if (!text || caretIndex <= 0 || caretIndex > text.length) return null;
+
+  // Do not suggest inside slash command mode on line start
+  if (text.startsWith("/") && !text.includes("\n")) return null;
+
+  // Do not interrupt if the cursor is placed in the middle of an existing word
+  const charAfterCaret = text[caretIndex];
+  if (charAfterCaret && /[a-zA-Z0-9_]/.test(charAfterCaret)) {
+    return null;
+  }
+
+  const beforeCaret = text.slice(0, caretIndex);
+
+  // Skip inside inline LaTeX ($...$) spans where KaTeX syntax handles Greek directly
+  let dollarCount = 0;
+  for (let i = 0; i < beforeCaret.length; i++) {
+    if (beforeCaret[i] === "$" && beforeCaret[i - 1] !== "\\") {
+      dollarCount++;
+    }
+  }
+  if (dollarCount % 2 === 1) return null;
+
+  const match = beforeCaret.match(/(?:^|[\s(\[{=+\-*/<>.,;:])([a-zA-Z]+)$/);
+  if (!match) return null;
+
+  const word = match[1];
+  const entry = WORD_SYMBOL_SUGGESTIONS[word];
+  if (!entry) return null;
+
+  return {
+    word,
+    symbol: entry.symbol,
+    label: entry.label,
+    start: caretIndex - word.length,
+    end: caretIndex,
+  };
+}
 
 function replaceBalancedGroupWithoutWrapping(text: string, prefix: string, mapDict: Record<string, string>): string {
   let result = "";
@@ -121,7 +205,7 @@ export function applyMathShortcuts(text: string): string {
         return part; // keep LaTeX untouched
       }
       let updated = part;
-      for (const rule of REPLACEMENT_RULES) {
+      for (const rule of UNAMBIGUOUS_REPLACEMENT_RULES) {
         updated = updated.replace(rule.pattern, rule.replacement);
       }
       updated = translateSuperscripts(updated);

@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useDocumentStore } from "../use-document-store";
 import { applyMathShortcuts } from "@/lib/math-shortcuts";
 import { InlineMathText } from "@/components/inline-math-text";
 import { GlassDropdown, DropdownOption } from "@/components/ui/glass-dropdown";
+import {
+  useSymbolSuggestion,
+  SymbolSuggestionPill,
+} from "@/components/editor/use-symbol-suggestion";
 
 const HEADING_OPTIONS: DropdownOption[] = [
   {
@@ -42,6 +46,25 @@ export default function HeadingBlock({ id, content, previewMode }: HeadingBlockP
   const level = content.level || 1;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const {
+    activeSuggestion,
+    coords,
+    syncCaretFromInput,
+    handleTextareaChange,
+    acceptSuggestion,
+    handleSuggestionKeyDown,
+    resetSuggestion,
+    setIsComposing,
+  } = useSymbolSuggestion({
+    text,
+    textareaRef,
+    onCommitText: useCallback(
+      (nextText: string) => updateBlock(id, { text: nextText }),
+      [id, updateBlock]
+    ),
+    disabled: previewMode,
+  });
+
   useEffect(() => {
     const el = textareaRef.current;
     if (el) {
@@ -71,26 +94,46 @@ export default function HeadingBlock({ id, content, previewMode }: HeadingBlockP
         renderMath={false}
       />
 
-      {/* Multi-line wrapping Heading Input */}
-      <textarea
-        ref={textareaRef}
-        rows={1}
-        value={text}
-        onChange={(e) => {
-          const raw = e.target.value.replace(/\r?\n/g, " ");
-          const value = applyMathShortcuts(raw);
-          updateBlock(id, { text: value });
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
+      {/* Multi-line wrapping Heading Input with opt-in Symbol Suggestion Pill */}
+      <div className="relative flex-1 min-w-0">
+        <SymbolSuggestionPill
+          suggestion={activeSuggestion}
+          coords={coords}
+          onAccept={acceptSuggestion}
+        />
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={text}
+          onChange={(e) =>
+            handleTextareaChange(e, (raw) =>
+              applyMathShortcuts(raw.replace(/\r?\n/g, " "))
+            )
           }
-        }}
-        placeholder={`Heading ${level}`}
-        className={`w-full min-w-0 flex-1 resize-none overflow-hidden bg-transparent border-0 border-b border-transparent hover:border-border/40 focus:border-primary focus:ring-0 focus:outline-none transition-[border-color] duration-150 py-1 font-bold leading-snug break-words ${
-          level === 1 ? "text-xl sm:text-2xl" : level === 2 ? "text-lg sm:text-xl" : "text-base sm:text-lg"
-        }`}
-      />
+          onCompositionStart={() => setIsComposing(true)}
+          onCompositionEnd={(e) => {
+            setIsComposing(false);
+            handleTextareaChange(
+              e as unknown as React.ChangeEvent<HTMLTextAreaElement>,
+              (raw) => applyMathShortcuts(raw.replace(/\r?\n/g, " "))
+            );
+          }}
+          onSelect={(e) => syncCaretFromInput(e.currentTarget)}
+          onMouseUp={(e) => syncCaretFromInput(e.currentTarget)}
+          onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
+          onKeyDown={(e) => {
+            if (handleSuggestionKeyDown(e)) return;
+            if (e.key === "Enter") {
+              e.preventDefault();
+            }
+          }}
+          onBlur={() => setTimeout(resetSuggestion, 150)}
+          placeholder={`Heading ${level}`}
+          className={`w-full min-w-0 resize-none overflow-hidden bg-transparent border-0 border-b border-transparent hover:border-border/40 focus:border-primary focus:ring-0 focus:outline-none transition-[border-color] duration-150 py-1 font-bold leading-snug break-words ${
+            level === 1 ? "text-xl sm:text-2xl" : level === 2 ? "text-lg sm:text-xl" : "text-base sm:text-lg"
+          }`}
+        />
+      </div>
     </div>
   );
 }

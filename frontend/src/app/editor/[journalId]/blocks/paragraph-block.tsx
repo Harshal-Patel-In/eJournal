@@ -5,6 +5,10 @@ import { Bold, Italic, Code, Highlighter, Sigma, Sparkles } from "lucide-react";
 import { useDocumentStore } from "../use-document-store";
 import { applyMathShortcuts } from "@/lib/math-shortcuts";
 import { InlineMathText } from "@/components/inline-math-text";
+import {
+  useSymbolSuggestion,
+  SymbolSuggestionPill,
+} from "@/components/editor/use-symbol-suggestion";
 import SlashMenu, { getFilteredMenuItems } from "../slash-menu";
 
 interface ParagraphBlockProps {
@@ -28,6 +32,25 @@ export default function ParagraphBlock({ id, content, previewMode }: ParagraphBl
   const isSlashActive = isFocused && text.startsWith("/") && !text.includes("\n");
   const slashSearch = isSlashActive ? text.slice(1) : "";
   const filteredSlashItems = isSlashActive ? getFilteredMenuItems(slashSearch) : [];
+
+  const {
+    activeSuggestion,
+    coords,
+    syncCaretFromInput,
+    handleTextareaChange,
+    acceptSuggestion,
+    handleSuggestionKeyDown,
+    resetSuggestion,
+    setIsComposing,
+  } = useSymbolSuggestion({
+    text,
+    textareaRef,
+    onCommitText: useCallback(
+      (nextText: string) => updateBlock(id, { text: nextText }),
+      [id, updateBlock]
+    ),
+    disabled: previewMode || !isFocused || isSlashActive,
+  });
 
   // Auto-resize height based on text content length
   useEffect(() => {
@@ -137,8 +160,12 @@ export default function ParagraphBlock({ id, content, previewMode }: ParagraphBl
     }
   };
 
-  // Keyboard shortcuts (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+Shift+H, Ctrl+Shift+M, Escape, Slash Menu navigation)
+  // Keyboard shortcuts (Tab/Escape for symbol suggestion, Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+Shift+H, Ctrl+Shift+M, Escape, Slash Menu navigation)
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (handleSuggestionKeyDown(e)) {
+      return;
+    }
+
     if (isSlashActive) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -297,23 +324,45 @@ export default function ParagraphBlock({ id, content, previewMode }: ParagraphBl
             </div>
           )}
 
+          {/* Opt-in Caret Symbol Suggestion Pill */}
+          <SymbolSuggestionPill
+            suggestion={activeSuggestion}
+            coords={coords}
+            onAccept={acceptSuggestion}
+          />
+
           {/* Primary Auto-Resizing Textarea */}
           <textarea
             ref={textareaRef}
             rows={1}
             value={text}
-            onChange={(e) => {
-              const value = applyMathShortcuts(e.target.value);
-              updateBlock(id, { text: value });
+            onChange={(e) => handleTextareaChange(e, applyMathShortcuts)}
+            onCompositionStart={() => setIsComposing(true)}
+            onCompositionEnd={(e) => {
+              setIsComposing(false);
+              handleTextareaChange(
+                e as unknown as React.ChangeEvent<HTMLTextAreaElement>,
+                applyMathShortcuts
+              );
             }}
-            onSelect={handleSelectionChange}
-            onMouseUp={handleSelectionChange}
-            onKeyUp={handleSelectionChange}
+            onSelect={(e) => {
+              handleSelectionChange();
+              syncCaretFromInput(e.currentTarget);
+            }}
+            onMouseUp={(e) => {
+              handleSelectionChange();
+              syncCaretFromInput(e.currentTarget);
+            }}
+            onKeyUp={(e) => {
+              handleSelectionChange();
+              syncCaretFromInput(e.currentTarget);
+            }}
             onKeyDown={handleKeyDown}
             onBlur={() => {
               setTimeout(() => {
                 setShowToolbar(false);
                 setIsFocused(false);
+                resetSuggestion();
               }, 150);
             }}
             placeholder="Type paragraph content here... (select text for Bold/Italic, use $...$ for inline math, / for blocks, Esc to finish)"
