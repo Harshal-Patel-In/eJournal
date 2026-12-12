@@ -18,6 +18,7 @@ import {
   searchCurriculumCompounds,
   fetchPubChemSuggestions,
   resolveMolecule,
+  type ResolveMoleculeOptions,
 } from "@/lib/chemistry/iupac-resolver";
 import type { CurriculumCompound } from "@/lib/chemistry/curriculum-compounds";
 
@@ -232,14 +233,15 @@ export default function ReactionBlock({
 
   const handleResolveAndApply = async (
     rawInput: string,
-    slot: "single" | "reactant" | "product"
+    slot: "single" | "reactant" | "product",
+    options?: ResolveMoleculeOptions
   ) => {
     if (!rawInput.trim()) return;
     setIsResolving(true);
     setResolvingLabel(rawInput.trim());
     setResolveError(null);
     try {
-      const resolved = await resolveMolecule(rawInput.trim());
+      const resolved = await resolveMolecule(rawInput.trim(), options);
       if (resolved) {
         const newMol: MoleculeItem = {
           id: createMoleculeId(slot === "product" ? "prod" : "mol"),
@@ -648,7 +650,7 @@ export default function ReactionBlock({
                     handleResolveAndApply(searchQuery, "single");
                   }
                 }}
-                placeholder="Type 'Benzene', 'Aspirin', '2-hydroxybenzoic acid', or SMILES..."
+                placeholder="Type 'Benzene', '18-Crown-6', 'H2SO4', 'Fe', or SMILES..."
                 className="w-full pl-9 pr-28 py-2 rounded-lg bg-background border border-border text-sm focus:outline-none focus:ring-1 focus:ring-primary"
               />
               {searchQuery.trim() && (
@@ -708,7 +710,11 @@ export default function ReactionBlock({
                       key={`pubchem-${term}`}
                       type="button"
                       disabled={isResolving}
-                      onClick={() => handleResolveAndApply(term, "single")}
+                      onClick={() =>
+                        handleResolveAndApply(term, "single", {
+                          preferNameLookup: true,
+                        })
+                      }
                       className="w-full px-3.5 py-2 text-left hover:bg-muted/60 flex items-center justify-between gap-3 text-xs transition-colors cursor-pointer disabled:opacity-60"
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -965,7 +971,11 @@ export default function ReactionBlock({
                               <button
                                 type="button"
                                 disabled={isResolving}
-                                onClick={() => handleResolveAndApply(term, "reactant")}
+                                onClick={() =>
+                                  handleResolveAndApply(term, "reactant", {
+                                    preferNameLookup: true,
+                                  })
+                                }
                                 className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold hover:bg-indigo-500/20 text-[11px] cursor-pointer disabled:opacity-50"
                               >
                                 {isBusy ? "..." : "+ Reactant"}
@@ -973,7 +983,11 @@ export default function ReactionBlock({
                               <button
                                 type="button"
                                 disabled={isResolving}
-                                onClick={() => handleResolveAndApply(term, "product")}
+                                onClick={() =>
+                                  handleResolveAndApply(term, "product", {
+                                    preferNameLookup: true,
+                                  })
+                                }
                                 className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-emerald-500/20 text-[11px] cursor-pointer disabled:opacity-50"
                               >
                                 {isBusy ? "..." : "+ Product"}

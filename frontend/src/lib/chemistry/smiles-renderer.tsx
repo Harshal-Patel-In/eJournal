@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import SmilesDrawer from "smiles-drawer";
 import { useTheme } from "next-themes";
+import { normalizeSmilesInput } from "./iupac-resolver";
 
 interface SmilesRendererProps {
   smiles: string;
@@ -55,7 +56,7 @@ export function SmilesRenderer({
       : "light";
 
   useEffect(() => {
-    const trimmed = smiles?.trim();
+    const trimmed = normalizeSmilesInput(smiles ?? "");
     if (!trimmed) return;
 
     let isCancelled = false;
@@ -173,7 +174,7 @@ export function SmilesRenderer({
       {error ? (
         <div className="flex flex-col items-center justify-center p-3 text-center text-rose-500 bg-rose-500/10 border border-rose-500/25 rounded-xl text-xs gap-1">
           <span className="font-semibold">Unable to draw structure</span>
-          <span className="font-mono text-[10px] opacity-80">{smiles}</span>
+          <span className="font-mono text-[10px] opacity-80 break-all">{smiles}</span>
         </div>
       ) : null}
     </div>
