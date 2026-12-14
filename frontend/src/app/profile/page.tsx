@@ -41,6 +41,7 @@ import { ModalPortal } from "@/components/ui/modal-portal";
 import {
   CHARUSAT_COLLEGES,
   CHARUSAT_DEPARTMENTS,
+  CHARUSAT_PROGRAMS,
   SEMESTER_OPTIONS,
   CHARUSAT_UNIVERSITY_NAME,
 } from "@/lib/academic-constants";
@@ -50,6 +51,7 @@ const studentProfileSchema = zod.object({
   name: zod.string().min(2, "Full Name must be at least 2 characters"),
   enrollmentNumber: zod.string().min(2, "Enrollment / Roll Number is required"),
   department: zod.string().min(2, "Department is required"),
+  program: zod.string().optional(),
   semester: zod.string().min(1, "Semester is required"),
   division: zod.string().min(1, "Division is required"),
   batch: zod.string().optional(),
@@ -135,6 +137,7 @@ export default function ProfilePage() {
       name: user?.profile?.name || user?.name || "",
       enrollmentNumber: user?.profile?.enrollmentNumber || "",
       department: user?.profile?.department || "",
+      program: user?.profile?.program || "",
       semester: user?.profile?.semester ? String(user?.profile?.semester) : "1",
       division: user?.profile?.division || "1",
       batch: user?.profile?.batch || "Batch A",
@@ -148,6 +151,7 @@ export default function ProfilePage() {
   // Watch fields for live preview card and CustomSelect sync
   const watchedValues = watch();
   const watchedSemester = watch("semester");
+  const watchedProgram = watch("program");
   const watchedDepartment = watch("department");
   const watchedCollege = watch("college");
 
@@ -688,6 +692,22 @@ export default function ProfilePage() {
 
                   {isStudent && (
                     <>
+                      {/* Degree / Academic Program (Self-Editable for Student Certificate Parity) */}
+                      <div className="flex flex-col gap-1.5 sm:col-span-3">
+                        <label className="font-medium text-foreground">
+                          Degree / Academic program
+                        </label>
+                        <CustomSelect
+                          value={watchedProgram || ""}
+                          onChange={(val) =>
+                            setValue("program", val, { shouldDirty: true })
+                          }
+                          options={CHARUSAT_PROGRAMS}
+                          placeholder="Select degree program..."
+                          className="w-full"
+                        />
+                      </div>
+
                       {/* Current Semester (Self-Editable Select) */}
                       <div className="flex flex-col gap-1.5">
                         <label className="font-medium text-foreground">
@@ -894,6 +914,11 @@ export default function ProfilePage() {
 
                 {isStudent ? (
                   <>
+                    <span className="text-muted-foreground font-medium">Degree / Program:</span>
+                    <span className="text-foreground font-medium">
+                      {watchedProgram || user?.profile?.program || "Not specified"}
+                    </span>
+
                     <span className="text-muted-foreground font-medium">Semester & Div:</span>
                     <strong className="text-foreground font-semibold">
                       Sem {watchedValues.semester || "1"} • {watchedValues.division || "Div 1"}

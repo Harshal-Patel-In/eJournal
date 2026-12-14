@@ -45,6 +45,7 @@ class UserProfileSchema(BaseModel):
 
     name: str | None = None
     department: str | None = None
+    program: str | None = None
     semester: str | None = None
     division: str | None = None
     batch: str | None = None

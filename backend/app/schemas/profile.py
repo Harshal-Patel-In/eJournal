@@ -15,6 +15,7 @@ class ProfileUpdateRequest(BaseModel):
 
     name: str | None = Field(default=None, min_length=2)
     department: str | None = Field(default=None, min_length=2)
+    program: str | None = Field(default=None, max_length=150)
     semester: str | None = Field(default=None)
     division: str | None = Field(default=None)
     batch: str | None = Field(default=None)

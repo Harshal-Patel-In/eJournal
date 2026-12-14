@@ -43,6 +43,11 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import { getClassroomTheme } from "@/lib/classroom-theme";
 import { AppLoadingScreen } from "@/components/ui/app-loading-screen";
+import { CustomSelect } from "@/components/ui/custom-select";
+import {
+  CHARUSAT_PROGRAMS,
+  getDefaultProgramForCollege,
+} from "@/lib/academic-constants";
 import { ModalPortal } from "@/components/ui/modal-portal";
 
 interface ClassroomTelemetry {
@@ -70,6 +75,7 @@ const createClassroomSchema = zod.object({
   semester: zod.string().min(1, "Semester is required"),
   division: zod.string().min(1, "Division is required"),
   department: zod.string().min(2, "Department must be at least 2 characters"),
+  program: zod.string().optional(),
 });
 
 type JoinClassroomFields = zod.infer<typeof joinClassroomSchema>;
@@ -191,7 +197,29 @@ export default function DashboardPage() {
 
   const createForm = useForm<CreateClassroomFields>({
     resolver: zodResolver(createClassroomSchema),
+    defaultValues: {
+      name: "",
+      subject: "",
+      semester: "",
+      division: "",
+      department: "",
+      program: "",
+    },
   });
+
+  const watchedCreateProgram = createForm.watch("program") || "";
+
+  const openCreateClassroomModal = () => {
+    createForm.reset({
+      name: "",
+      subject: "",
+      semester: "",
+      division: "",
+      department: user?.profile?.department || "",
+      program: getDefaultProgramForCollege(user?.profile?.college),
+    });
+    setShowCreateModal(true);
+  };
 
   if (!isMounted || userLoading || classroomsLoading) {
     return (
@@ -417,7 +445,7 @@ export default function DashboardPage() {
 
               <div className="shrink-0 flex items-center gap-3">
                 <Button
-                  onClick={() => setShowCreateModal(true)}
+                  onClick={openCreateClassroomModal}
                   size="sm"
                   className="gap-2 font-medium rounded-md h-10 sm:h-9 px-4 shadow-xs glass-btn-indigo-solid active:scale-[0.98] transition-[transform,box-shadow,background-color] cursor-pointer"
                 >
@@ -726,7 +754,7 @@ export default function DashboardPage() {
                     Join classroom
                   </Button>
                 ) : (
-                  <Button onClick={() => setShowCreateModal(true)} size="sm" className="rounded-lg h-8 px-3.5 text-xs font-semibold glass-btn-indigo-solid shadow-xs">
+                  <Button onClick={openCreateClassroomModal} size="sm" className="rounded-lg h-8 px-3.5 text-xs font-semibold glass-btn-indigo-solid shadow-xs">
                     Create classroom
                   </Button>
                 )}
@@ -835,6 +863,17 @@ export default function DashboardPage() {
                 {createForm.formState.errors.department && (
                   <span className="text-xs text-destructive">{createForm.formState.errors.department.message}</span>
                 )}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Degree / Academic program</label>
+                <CustomSelect
+                  value={watchedCreateProgram}
+                  onChange={(val) => createForm.setValue("program", val, { shouldValidate: true })}
+                  options={CHARUSAT_PROGRAMS}
+                  placeholder="Select Degree Program..."
+                  className="w-full text-xs"
+                />
               </div>
 
               <div className="flex items-center gap-2 justify-end mt-2">

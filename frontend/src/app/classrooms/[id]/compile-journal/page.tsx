@@ -1,15 +1,23 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Printer, BookOpen, FileText, GraduationCap, ShieldCheck, CheckCircle2, Loader2 } from "lucide-react";
+import { ArrowLeft, Printer, BookOpen, FileText, GraduationCap, CheckCircle2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { formatDateIST } from "@/lib/date";
 import { Button } from "@/components/ui/button";
 import BlockRenderer from "@/app/editor/[journalId]/block-renderer";
 import { AppLoadingScreen } from "@/components/ui/app-loading-screen";
+import { getDefaultProgramForCollege } from "@/lib/academic-constants";
+import { CollegeCertificate } from "./college-certificate";
+import {
+  A4_MAX_BODY_HEIGHT_PX,
+  chunkIndexRows,
+  paginatePractical,
+  type PaginatedBlock,
+} from "./journal-paginator";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -21,9 +29,12 @@ export default function CompileJournalPage({ params }: PageProps) {
   const targetJournalId = searchParams.get("journalId");
   const isSingleMode = Boolean(targetJournalId);
   const [isMounted, setIsMounted] = useState(false);
+  const canvasRef = useRef<HTMLElement | null>(null);
+  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    setIsMounted(true);
+    const id = window.requestAnimationFrame(() => setIsMounted(true));
+    return () => window.cancelAnimationFrame(id);
   }, []);
 
   // 1. Fetch User Profile
@@ -161,6 +172,108 @@ export default function CompileJournalPage({ params }: PageProps) {
     classroom?.division ||
     "—";
 
+  const candidateCollege =
+    targetSubmission?.studentCollege ||
+    (user?.role === "student" ? user?.profile?.college : undefined) ||
+    classroom?.college ||
+    user?.profile?.college;
+
+  const candidateSemester =
+    targetSubmission?.studentSemester ||
+    classroom?.semester ||
+    (user?.role === "student" ? user?.profile?.semester : undefined) ||
+    "";
+
+  const candidateProgram =
+    targetSubmission?.studentProgram ||
+    (user?.role === "student" ? user?.profile?.program : undefined) ||
+    classroom?.program ||
+    getDefaultProgramForCollege(candidateCollege);
+
+  const indexChunks = useMemo(
+    () => (isSingleMode ? [] : chunkIndexRows(compiledPracticals)),
+    [compiledPracticals, isSingleMode]
+  );
+
+  const practicalSlicesMap = useMemo(() => {
+    const startOffset = isSingleMode ? 1 : 2 + indexChunks.length + 1;
+    let runningPage = startOffset;
+
+    return compiledPracticals.map((item) => {
+      const blocks = item.journal?.blocks || [];
+      const slices = paginatePractical(
+        {
+          index: item.index,
+          assignment: item.assignment,
+          journal: item.journal,
+          blocks,
+        },
+        measuredHeights
+      );
+      const startPage = runningPage;
+      const endPage = runningPage + slices.length - 1;
+      runningPage = endPage + 1;
+      const pageRange = startPage === endPage ? `${startPage}` : `${startPage} – ${endPage}`;
+      return {
+        ...item,
+        blocks,
+        slices,
+        startPage,
+        endPage,
+        pageRange,
+      };
+    });
+  }, [compiledPracticals, indexChunks.length, isSingleMode, measuredHeights]);
+
+  const totalPages = useMemo(() => {
+    const frontMatterPages = isSingleMode ? 0 : 2 + indexChunks.length;
+    const bodyPages = practicalSlicesMap.reduce((sum, p) => sum + p.slices.length, 0);
+    return Math.max(1, frontMatterPages + bodyPages);
+  }, [indexChunks.length, isSingleMode, practicalSlicesMap]);
+
+  useEffect(() => {
+    const root = canvasRef.current;
+    if (!root || !isMounted || typeof ResizeObserver === "undefined") return;
+
+    let rafId = 0;
+    const collectHeights = () => {
+      rafId = 0;
+      const nodes = root.querySelectorAll<HTMLElement>("[data-measure-id]");
+      if (nodes.length === 0) return;
+
+      setMeasuredHeights((prev) => {
+        let changed = false;
+        const next: Record<string, number> = { ...prev };
+        nodes.forEach((node) => {
+          const key = node.dataset.measureId;
+          if (!key) return;
+          const h = Math.ceil(node.getBoundingClientRect().height);
+          if (h > 0 && Math.abs((prev[key] ?? 0) - h) >= 2) {
+            next[key] = h;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    };
+
+    const scheduleCollect = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(collectHeights);
+    };
+
+    const observer = new ResizeObserver(scheduleCollect);
+    root.querySelectorAll<HTMLElement>("[data-measure-id]").forEach((el) => observer.observe(el));
+    scheduleCollect();
+
+    window.addEventListener("beforeprint", collectHeights);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("beforeprint", collectHeights);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [isMounted, practicalSlicesMap]);
+
   const isLoading =
     userLoading || classroomLoading || assignmentsLoading || journalsLoading || (isSingleMode && singleJournalLoading);
 
@@ -176,8 +289,17 @@ export default function CompileJournalPage({ params }: PageProps) {
   const backHref = isSingleMode && targetJournalId ? `/editor/${targetJournalId}` : `/classrooms/${classroomId}`;
   const singleItem = isSingleMode ? compiledPracticals[0] : null;
 
+  // Dynamic metadata for Official College Certificate (Page 2)
+  const currentYear = new Date().getFullYear();
+  const academicYear = `${currentYear}–${currentYear + 1}`;
+  const certifiedCount = compiledPracticals.filter(
+    (p) =>
+      p.journal?.status === "approved" ||
+      (p.journal?.marks !== undefined && p.journal?.marks !== null)
+  ).length;
+
   return (
-    <div className="min-h-screen bg-neutral-100 dark:bg-neutral-950 text-foreground print:bg-white print:dark:bg-white print:min-h-0 print:m-0 print:p-0">
+    <div className="min-h-screen bg-neutral-200/80 dark:bg-neutral-950 text-foreground print:bg-white print:dark:bg-white print:min-h-0 print:m-0 print:p-0">
       {/* Top Navigation & Print Toolbar (Strictly hidden during print) */}
       <header className="sticky top-0 z-50 flex items-center justify-between gap-2 px-3 sm:px-8 py-2.5 sm:py-3 bg-card/95 backdrop-blur-xs border-b border-border shadow-xs print:hidden">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
@@ -197,8 +319,8 @@ export default function CompileJournalPage({ params }: PageProps) {
             <p className="text-[11px] text-muted-foreground font-medium truncate">
               {classroom?.name || "Classroom"} ·{" "}
               {isSingleMode
-                ? `Exp #${singleItem?.index || 1}: ${singleItem?.assignment?.title || "Practical"}`
-                : `${compiledPracticals.length} practicals`}
+                ? `Exp #${singleItem?.index || 1}: ${singleItem?.assignment?.title || "Practical"} · ${totalPages} ${totalPages === 1 ? "page" : "pages"}`
+                : `${compiledPracticals.length} practicals · ${totalPages} pages`}
             </p>
           </div>
         </div>
@@ -270,6 +392,25 @@ export default function CompileJournalPage({ params }: PageProps) {
           color: #1c1917 !important;
           border: 1px solid #fde047 !important;
         }
+        /* Preserve institutional teal ink & cyan banner on Official College Certificate */
+        .academic-paper .college-certificate-ink {
+          color: #127a94 !important;
+        }
+        .academic-paper .college-certificate-border {
+          border-color: #137c96 !important;
+        }
+        .academic-paper .college-certificate-outer-band {
+          border-color: #a6d5e3 !important;
+        }
+        .academic-paper .college-certificate-banner {
+          background-color: #cce7f0 !important;
+        }
+        .academic-paper .college-certificate-stripe {
+          background-color: #a6d5e3 !important;
+        }
+        .academic-paper .college-certificate-value {
+          color: #0f172a !important;
+        }
         .academic-paper code:not(pre code):not(.cm-editor *) {
           background-color: #f4f4f5 !important;
           color: #4338ca !important;
@@ -297,6 +438,17 @@ export default function CompileJournalPage({ params }: PageProps) {
         .academic-paper .border-emerald-200\\/60 {
           border-color: #a7f3d0 !important;
         }
+        @page {
+          size: A4 portrait;
+          margin: 0mm;
+        }
+        .academic-paper .a4-sheet-footer {
+          color: #52525b !important;
+          border-color: #e4e4e7 !important;
+        }
+        .academic-paper .a4-sheet-footer-page {
+          color: #18181b !important;
+        }
         @media print {
           :root,
           html,
@@ -323,15 +475,49 @@ export default function CompileJournalPage({ params }: PageProps) {
             background-color: #ffffff !important;
             background-image: none !important;
           }
-          .academic-paper {
+          .academic-paper.compile-journal-canvas {
             background-color: #ffffff !important;
             color: #111827 !important;
             box-shadow: none !important;
             border: none !important;
-            padding: 0 2mm !important;
+            padding: 0 !important;
+            margin: 0 auto !important;
+            width: 210mm !important;
+            max-width: 210mm !important;
+            display: block !important;
+            gap: 0 !important;
+          }
+          .academic-paper .a4-sheet {
+            width: 210mm !important;
+            min-height: 296mm !important;
+            height: 296mm !important;
             margin: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
+            padding: 12mm 14mm !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .academic-paper .a4-sheet--flow {
+            height: auto !important;
+            min-height: 296mm !important;
+            break-inside: auto !important;
+            page-break-inside: auto !important;
+          }
+          .academic-paper .a4-sheet:not(:last-child) {
+            break-after: page !important;
+            page-break-after: always !important;
+          }
+          .academic-paper .a4-sheet-footer {
+            color: #52525b !important;
+            border-color: #d4d4d8 !important;
+          }
+          .academic-paper .a4-sheet-footer-page {
+            color: #09090b !important;
           }
           .academic-paper h1,
           .academic-paper h2,
@@ -410,6 +596,31 @@ export default function CompileJournalPage({ params }: PageProps) {
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
+          .academic-paper .college-certificate {
+            background-color: #ffffff !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .academic-paper .college-certificate .college-certificate-ink,
+          .academic-paper .college-certificate h2.college-certificate-ink,
+          .academic-paper .college-certificate p.college-certificate-ink {
+            color: #127a94 !important;
+          }
+          .academic-paper .college-certificate .college-certificate-border {
+            border-color: #137c96 !important;
+          }
+          .academic-paper .college-certificate .college-certificate-outer-band {
+            border-color: #a6d5e3 !important;
+          }
+          .academic-paper .college-certificate .college-certificate-banner {
+            background-color: #cce7f0 !important;
+          }
+          .academic-paper .college-certificate .college-certificate-stripe {
+            background-color: #a6d5e3 !important;
+          }
+          .academic-paper .college-certificate .college-certificate-value {
+            color: #0f172a !important;
+          }
           .academic-paper .reaction-equation-container {
             max-width: 100% !important;
             font-size: clamp(8.5pt, 1.1vw, 10.5pt) !important;
@@ -434,10 +645,11 @@ export default function CompileJournalPage({ params }: PageProps) {
         }
       `}} />
 
-      {/* Main Bound Academic Document Container */}
+      {/* Main Word-Style Paginated A4 Document Workspace */}
       <main
+        ref={canvasRef}
         id="main-content"
-        className="academic-paper w-full max-w-4xl mx-auto my-4 sm:my-8 print:my-0 p-4 sm:p-8 md:p-12 print:px-2 print:py-0 bg-white text-zinc-950 shadow-2xl print:shadow-none rounded-2xl print:rounded-none border border-border print:border-none select-text pb-24 sm:pb-12 print:pb-0"
+        className="academic-paper compile-journal-canvas w-full max-w-[210mm] mx-auto my-4 sm:my-8 print:my-0 px-2 sm:px-0 pb-24 sm:pb-12 print:pb-0 flex flex-col gap-5 sm:gap-7 print:block select-text"
         style={{
           colorScheme: "light",
           ["--foreground" as any]: "240 10% 3.9%",
@@ -449,331 +661,378 @@ export default function CompileJournalPage({ params }: PageProps) {
           ["--border" as any]: "240 5.9% 90%",
         }}
       >
-        
-        {/* =========================================================================
-            WHOLE JOURNAL MODE ONLY: COVER PAGE, CERTIFICATE & INDEX TABLE
-            ========================================================================= */}
-        {!isSingleMode && (
-          <>
-            {/* PAGE 1: INSTITUTIONAL COVER PAGE */}
-            <section className="page-break-after flex flex-col justify-between min-h-[960px] border-4 border-double border-zinc-800 p-10 sm:p-14 text-center select-none bg-white">
-              <div className="flex flex-col items-center gap-3">
-                <div className="size-16 rounded-full bg-zinc-100 border-2 border-zinc-800 flex items-center justify-center text-zinc-900 shadow-xs mb-1">
-                  <GraduationCap className="size-9" />
-                </div>
-                <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-zinc-900 font-serif">
-                  {classroom?.institutionName || "FACULTY OF ENGINEERING & TECHNOLOGY"}
-                </h2>
-                <h3 className="text-sm sm:text-base font-bold uppercase tracking-widest text-zinc-700 font-serif">
-                  DEPARTMENT OF {classroom?.department || "COMPUTER & PHYSICAL SCIENCES"}
-                </h3>
-                <div className="w-32 h-0.5 bg-zinc-800 my-1" />
-              </div>
+        {(() => {
+          const footerLabel = `${classroom?.name || "Laboratory Journal"}${
+            classroom?.code ? ` (${classroom.code})` : ""
+          }${!isSingleMode && candidateEnrollment !== "—" ? ` · ${candidateEnrollment}` : ""}`;
 
-              <div className="my-8 flex flex-col items-center gap-4">
-                <span className="text-xs font-black uppercase tracking-[0.25em] text-zinc-500 bg-zinc-100 px-4 py-1 rounded-full border border-zinc-300">
-                  OFFICIAL LABORATORY RECORD
-                </span>
-                <h1 className="text-2xl sm:text-4xl font-black text-zinc-950 uppercase tracking-tight font-serif">
-                  {classroom?.name || "LABORATORY COURSEWORK"}
-                </h1>
-                <p className="text-sm font-semibold text-zinc-600 max-w-md">
-                  {classroom?.subject ? `Course Subject: ${classroom.subject}` : "Comprehensive Practical Manual & Research Journal"}
-                </p>
-                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 bg-zinc-50 px-3 py-1 rounded border border-zinc-300">
-                  <span>Code: {classroom?.code || "LAB-101"}</span>
-                  <span>•</span>
-                  <span>Semester {classroom?.semester || "IV"}</span>
-                  <span>•</span>
-                  <span>Academic Year {new Date().getFullYear()}–{new Date().getFullYear() + 1}</span>
-                </div>
-              </div>
-
-              <div className="w-full max-w-md mx-auto border-2 border-zinc-800 p-5 rounded-md text-left bg-zinc-50/50">
-                <div className="text-xs font-black uppercase tracking-wider text-zinc-500 border-b border-zinc-300 pb-2 mb-3">
-                  Candidate Information
-                </div>
-                <div className="grid grid-cols-2 gap-y-2.5 text-xs">
-                  <span className="font-bold text-zinc-600">Student Name:</span>
-                  <strong className="text-zinc-950 font-bold">{candidateName}</strong>
-
-                  <span className="font-bold text-zinc-600">Enrollment / Roll No:</span>
-                  <strong className="text-zinc-950 font-mono font-bold">{candidateEnrollment}</strong>
-
-                  <span className="font-bold text-zinc-600">Division / Batch:</span>
-                  <strong className="text-zinc-950 font-bold">
-                    {candidateDivision !== "—" ? `Div ${candidateDivision}` : ""}{candidateBatch !== "—" ? ` • ${candidateBatch}` : (candidateDivision !== "—" ? "" : "—")}
-                  </strong>
-
-                  <span className="font-bold text-zinc-600">Date of Compilation:</span>
-                  <span className="text-zinc-950 font-medium tabular-nums">{formatDateIST(new Date())}</span>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-zinc-500 uppercase tracking-widest pt-4">
-                Certified by University Academic Evaluation Board
-              </div>
-            </section>
-
-            {/* PAGE 2: OFFICIAL COMPLETION CERTIFICATE */}
-            <section className="page-break-before page-break-after flex flex-col justify-between min-h-[960px] border-4 border-zinc-800 p-10 sm:p-14 text-center select-none bg-white">
-              <div className="flex flex-col items-center gap-2 pt-4">
-                <div className="size-14 rounded-full bg-zinc-100 border border-zinc-400 flex items-center justify-center text-zinc-900 mb-1">
-                  <ShieldCheck className="size-8 text-zinc-800" />
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-widest text-zinc-900 font-serif">
-                  CERTIFICATE
-                </h2>
-                <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-zinc-500">
-                  Department of {classroom?.department || "Engineering & Applied Sciences"}
-                </h3>
-                <div className="w-24 h-0.5 bg-zinc-800 my-2" />
-              </div>
-
-              <div className="my-8 px-4 sm:px-8 text-justify text-sm sm:text-base leading-relaxed text-zinc-800 font-serif space-y-4">
-                <p>
-                  This is to certify that <strong>{candidateName}</strong>, bearing 
-                  Enrollment / Roll Number <strong>{candidateEnrollment}</strong>, 
-                  is a bona fide student of Semester <strong>{classroom?.semester || user?.profile?.semester || "IV"}</strong> in the academic year <strong>{new Date().getFullYear()}–{new Date().getFullYear() + 1}</strong>.
-                </p>
-                <p>
-                  He / She has satisfactorily completed the prescribed course of laboratory coursework and practical assignments in 
-                  <strong> {classroom?.name || "Laboratory Work"} ({classroom?.code || "LAB-101"})</strong> as laid down by the Academic Council and Board of Studies.
-                </p>
-                <p>
-                  All mathematical calculations, experimental observations, and Cartesian analytical plots recorded in this journal represent the student's authentic original laboratory work.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4 pt-16 border-t border-zinc-300 text-center text-xs">
-                <div className="flex flex-col items-center gap-1">
-                  <div className="w-28 border-b border-zinc-800 mb-2" />
-                  <strong className="text-zinc-900 font-bold">Staff In-Charge</strong>
-                  <span className="text-[11px] text-zinc-500">Subject Faculty</span>
-                </div>
-
-                <div className="flex flex-col items-center gap-1">
-                  <div className="w-28 border-b border-zinc-800 mb-2" />
-                  <strong className="text-zinc-900 font-bold">External Examiner</strong>
-                  <span className="text-[11px] text-zinc-500">Appointed Authority</span>
-                </div>
-
-                <div className="flex flex-col items-center gap-1">
-                  <div className="w-28 border-b border-zinc-800 mb-2" />
-                  <strong className="text-zinc-900 font-bold">Head of Department</strong>
-                  <span className="text-[11px] text-zinc-500">Institutional Seal</span>
-                </div>
-              </div>
-            </section>
-
-            {/* PAGE 3: CONSOLIDATED INDEX TABLE (GRADES ONLY, STRICTLY NO REMARKS) */}
-            <section className="page-break-before page-break-after flex flex-col min-h-[960px] p-6 sm:p-10 select-none bg-white">
-              <div className="text-center border-b-2 border-zinc-800 pb-3 mb-6">
-                <h2 className="text-2xl font-black uppercase tracking-wider text-zinc-900 font-serif">
-                  INDEX OF EXPERIMENTS
-                </h2>
-                <p className="text-xs font-semibold text-zinc-600 uppercase tracking-widest mt-1">
-                  Academic Record of Practical Assignments & Evaluated Grades
-                </p>
-              </div>
-
-              <div className="overflow-x-auto border border-zinc-800 rounded-md print:overflow-visible">
-                <table className="min-w-full divide-y divide-zinc-800 text-xs text-zinc-900 print:w-full print:table-auto">
-                  <thead className="bg-zinc-100 font-bold uppercase tracking-wider">
-                    <tr className="divide-x divide-zinc-800">
-                      <th className="w-12 px-2 py-3 text-center">Sr.</th>
-                      <th className="px-4 py-3 text-left">Experiment Title</th>
-                      <th className="w-24 px-3 py-3 text-center">Date Performed</th>
-                      <th className="w-24 px-3 py-3 text-center">Date Submitted</th>
-                      <th className="w-20 px-2 py-3 text-center">Page No.</th>
-                      <th className="w-20 px-2 py-3 text-center">Grade</th>
-                      <th className="w-24 px-3 py-3 text-center">Faculty Sign</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-300">
-                    {compiledPracticals.map((item) => {
-                      const marksStr =
-                        item.journal?.marks !== undefined && item.journal?.marks !== null
-                          ? `${item.journal.marks}/${item.assignment.maxMarks || 10}`
-                          : item.journal?.status === "submitted"
-                          ? "Submitted"
-                          : "Draft";
-
-                      const perfDate = item.assignment.createdAt
-                        ? formatDateIST(item.assignment.createdAt)
-                        : "—";
-
-                      const subDate = item.journal?.submittedAt
-                        ? formatDateIST(item.journal.submittedAt)
-                        : "—";
-
-                      return (
-                        <tr key={item.index} className="divide-x divide-zinc-800 hover:bg-zinc-50 font-medium">
-                          <td className="px-2 py-3 text-center font-bold tabular-nums">{item.index}</td>
-                          <td className="px-4 py-3 text-left font-semibold text-zinc-950">
-                            {item.assignment.title}
-                          </td>
-                          <td className="px-3 py-3 text-center text-zinc-600 tabular-nums">{perfDate}</td>
-                          <td className="px-3 py-3 text-center text-zinc-600 tabular-nums">{subDate}</td>
-                          <td className="px-2 py-3 text-center font-bold text-zinc-700 tabular-nums">
-                            {item.pageRange}
-                          </td>
-                          <td className="px-2 py-3 text-center font-bold text-zinc-950 tabular-nums">
-                            {marksStr}
-                          </td>
-                          <td className="px-3 py-3 text-center">
-                            <div className="h-4 border-b border-dashed border-zinc-400 w-16 mx-auto" />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="mt-8 text-[11px] text-zinc-500 italic">
-                * Note: Page numbers represent continuous pagination throughout the compiled master laboratory manual.
-              </div>
-            </section>
-          </>
-        )}
-
-        {/* =========================================================================
-            PRACTICAL EXPERIMENT RENDERING (SHARED SINGLE & ALL JOURNALS ENGINE)
-            ========================================================================= */}
-        {compiledPracticals.map((item) => {
-          const blocks = item.journal?.blocks || [];
-
-          return (
-            <section
-              key={item.index}
-              className={`${!isSingleMode ? "page-break-before pt-6" : "pt-0 print:pt-2"} pb-12 border-b border-zinc-200 last:border-b-0`}
+          const renderSheet = (
+            key: string,
+            pageNumber: number,
+            bodyContent: React.ReactNode,
+            flowOverflow = false
+          ) => (
+            <article
+              key={key}
+              data-page-number={pageNumber}
+              className={`a4-sheet ${
+                flowOverflow ? "a4-sheet--flow" : ""
+              } w-full min-w-0 min-h-[540px] sm:min-h-[297mm] px-4 py-5 sm:px-[14mm] sm:py-[12mm] bg-white text-zinc-950 border border-zinc-300/90 shadow-lg rounded-md sm:rounded-[3px] flex flex-col justify-between`}
             >
-              {/* Practical Header Bar */}
-              <div className="border-b-2 border-zinc-900 pb-4 mb-6">
-                {/* Department Course Code Line in Single Journal Mode */}
-                {isSingleMode && (
-                  <div className="flex items-start sm:items-center justify-between border-b border-zinc-200 pb-2 mb-3 text-xs text-zinc-600 font-serif gap-2">
-                    <div className="flex items-start sm:items-center gap-2 min-w-0 pr-2">
-                      <GraduationCap className="size-4 text-zinc-800 shrink-0 mt-0.5 sm:mt-0" />
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0">
-                        <span className="font-bold uppercase tracking-wider text-zinc-900">
-                          {classroom?.institutionName || "FACULTY OF ENGINEERING & TECHNOLOGY"}
-                        </span>
-                        <span className="hidden sm:inline" aria-hidden="true">•</span>
-                        <span className="uppercase text-zinc-600">
-                          DEPT. OF {classroom?.department || "COMPUTER & PHYSICAL SCIENCES"}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-[11px] font-medium text-zinc-500 shrink-0 whitespace-nowrap">
-                      Code: {classroom?.code || "LAB-101"}
-                    </div>
-                  </div>
-                )}
+              <div className="a4-sheet-body flex-1 flex flex-col min-h-0 min-w-0">
+                {bodyContent}
+              </div>
 
-                <div className="flex items-center justify-between text-xs text-zinc-600 font-medium mb-1">
-                  <span>PRACTICAL EXPERIMENT #{item.index}</span>
-                  {!isSingleMode && <span>Page {item.pageRange}</span>}
-                </div>
+              <footer className="a4-sheet-footer pt-2.5 mt-4 border-t border-zinc-200 flex items-center justify-between gap-4 text-[10px] font-mono select-none shrink-0">
+                <span className="truncate">{footerLabel}</span>
+                <span className="a4-sheet-footer-page tabular-nums font-semibold shrink-0">
+                  Page {pageNumber} of {totalPages}
+                </span>
+              </footer>
+            </article>
+          );
 
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-black text-zinc-950 tracking-tight font-serif">
-                      {item.assignment.title}
+          const sheets: React.ReactNode[] = [];
+          let sheetCounter = 0;
+
+          if (!isSingleMode) {
+            // PAGE 1: INSTITUTIONAL COVER PAGE
+            sheetCounter += 1;
+            sheets.push(
+              renderSheet(
+                "cover-page",
+                sheetCounter,
+                <section className="flex-1 flex flex-col justify-between min-h-0 border-4 border-double border-zinc-800 p-6 sm:p-12 text-center select-none bg-white">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="size-16 rounded-full bg-zinc-100 border-2 border-zinc-800 flex items-center justify-center text-zinc-900 shadow-xs mb-1">
+                      <GraduationCap className="size-9" />
+                    </div>
+                    <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-zinc-900 font-serif">
+                      {classroom?.institutionName || "FACULTY OF ENGINEERING & TECHNOLOGY"}
                     </h2>
-                    {item.assignment.aim && (
-                      <p className="text-xs text-zinc-700 mt-1 max-w-2xl">
-                        <strong className="text-zinc-900 font-bold">Aim: </strong>
-                        {item.assignment.aim}
-                      </p>
-                    )}
+                    <h3 className="text-sm sm:text-base font-bold uppercase tracking-widest text-zinc-700 font-serif">
+                      DEPARTMENT OF {classroom?.department || "COMPUTER & PHYSICAL SCIENCES"}
+                    </h3>
+                    <div className="w-32 h-0.5 bg-zinc-800 my-1" />
                   </div>
 
-                  {item.journal?.marks !== undefined && item.journal?.marks !== null && (
-                    <div className="border-2 border-zinc-900 bg-zinc-50 px-3.5 py-1.5 rounded text-center shrink-0 self-start">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">Evaluated Grade</div>
-                      <div className="text-sm font-black text-zinc-950 tabular-nums">
-                        {item.journal.marks} / {item.assignment.maxMarks || 10}
-                      </div>
+                  <div className="my-6 flex flex-col items-center gap-4">
+                    <span className="text-xs font-black uppercase tracking-[0.25em] text-zinc-500 bg-zinc-100 px-4 py-1 rounded-full border border-zinc-300">
+                      OFFICIAL LABORATORY RECORD
+                    </span>
+                    <h1 className="text-2xl sm:text-4xl font-black text-zinc-950 uppercase tracking-tight font-serif">
+                      {classroom?.name || "LABORATORY COURSEWORK"}
+                    </h1>
+                    <p className="text-sm font-semibold text-zinc-600 max-w-md">
+                      {classroom?.subject ? `Course Subject: ${classroom.subject}` : "Comprehensive Practical Manual & Research Journal"}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-zinc-700 bg-zinc-50 px-3 py-1 rounded border border-zinc-300">
+                      <span>Code: {classroom?.code || "LAB-101"}</span>
+                      <span>•</span>
+                      <span>Semester {classroom?.semester || "IV"}</span>
+                      <span>•</span>
+                      <span>Academic Year {academicYear}</span>
                     </div>
-                  )}
-                </div>
+                  </div>
 
-                {/* Candidate Credentials card in Single Journal Mode */}
-                {isSingleMode && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-2 mt-4 pt-3 border-t border-zinc-200 text-xs text-zinc-700 bg-zinc-50/70 p-3 rounded border border-zinc-200">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase text-zinc-500 block">Candidate Name</span>
+                  <div className="w-full max-w-md mx-auto border-2 border-zinc-800 p-5 rounded-md text-left bg-zinc-50/50">
+                    <div className="text-xs font-black uppercase tracking-wider text-zinc-500 border-b border-zinc-300 pb-2 mb-3">
+                      Candidate Information
+                    </div>
+                    <div className="grid grid-cols-2 gap-y-2.5 text-xs">
+                      <span className="font-bold text-zinc-600">Student Name:</span>
                       <strong className="text-zinc-950 font-bold">{candidateName}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold uppercase text-zinc-500 block">Enrollment / Roll No</span>
+
+                      <span className="font-bold text-zinc-600">Enrollment / Roll No:</span>
                       <strong className="text-zinc-950 font-mono font-bold">{candidateEnrollment}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold uppercase text-zinc-500 block">Division / Batch</span>
+
+                      <span className="font-bold text-zinc-600">Division / Batch:</span>
                       <strong className="text-zinc-950 font-bold">
                         {candidateDivision !== "—" ? `Div ${candidateDivision}` : ""}{candidateBatch !== "—" ? ` • ${candidateBatch}` : (candidateDivision !== "—" ? "" : "—")}
                       </strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold uppercase text-zinc-500 block">Submission Date</span>
-                      <span className="text-zinc-950 font-medium tabular-nums">
-                        {formatDateIST(item.journal?.submittedAt || new Date())}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
 
-              {/* Render all journal blocks with KaTeX, Auto-Fitted Tables & Cartesian Graphs */}
-              {blocks.length === 0 ? (
-                <div className="p-8 border border-dashed border-zinc-300 rounded-xl text-center text-zinc-400 text-xs font-medium">
-                  No observation data recorded for this practical experiment.
-                </div>
-              ) : (
-                <div className="flex flex-col gap-6 print:block">
-                  {blocks.map((block: any) => (
-                    <div
-                      key={block.id}
-                      className={
-                        block.type === "page_break"
-                          ? "page-break-after print:block print:h-px print:m-0 print:p-0"
-                          : "page-break-avoid print:mb-6"
-                      }
-                    >
-                      <BlockRenderer
-                        id={block.id}
-                        type={block.type}
-                        content={block.content}
-                        previewMode={true}
-                        allBlocks={blocks}
-                        forceLightTheme={true}
-                      />
+                      <span className="font-bold text-zinc-600">Date of Compilation:</span>
+                      <span className="text-zinc-950 font-medium tabular-nums">{formatDateIST(new Date())}</span>
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
 
-              {/* Official Faculty Verification & Signature Block (Present at the end of EVERY practical!) */}
-              <div className="mt-12 pt-6 border-t-2 border-zinc-900 page-break-avoid select-none">
-                <div className="flex items-center justify-between text-xs text-zinc-600">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="size-4 text-emerald-600" />
-                    <span className="font-semibold text-zinc-800">
-                      Status: {item.journal?.status === "approved" ? "Official Evaluated Submission" : "Laboratory Practical Submission"}
-                    </span>
+                  <div className="text-[11px] text-zinc-500 uppercase tracking-widest pt-4">
+                    Certified by University Academic Evaluation Board
                   </div>
-                  <div className="flex flex-col items-center gap-1">
-                    <div className="w-36 border-b border-zinc-800 mb-1" />
-                    <strong className="text-zinc-900 font-bold">Faculty Signature & Date</strong>
-                  </div>
-                </div>
-              </div>
-            </section>
-          );
-        })}
+                </section>
+              )
+            );
+
+            // PAGE 2: OFFICIAL COMPLETION CERTIFICATE
+            sheetCounter += 1;
+            sheets.push(
+              renderSheet(
+                "certificate-page",
+                sheetCounter,
+                <CollegeCertificate
+                  rollNumber={candidateEnrollment}
+                  studentName={candidateName}
+                  programName={candidateProgram}
+                  semester={String(candidateSemester)}
+                  laboratoryName={classroom?.name || classroom?.subject || ""}
+                  academicYear={academicYear}
+                  certifiedCount={certifiedCount}
+                  totalPracticals={compiledPracticals.length}
+                />
+              )
+            );
+
+            // PAGE 3+: CONSOLIDATED INDEX TABLE (GRADES ONLY, STRICTLY NO REMARKS)
+            indexChunks.forEach((chunk, chunkIdx) => {
+              sheetCounter += 1;
+              const isFirstIndex = chunkIdx === 0;
+              const isLastIndex = chunkIdx === indexChunks.length - 1;
+              sheets.push(
+                renderSheet(
+                  `index-page-${chunkIdx}`,
+                  sheetCounter,
+                  <section className="flex-1 flex flex-col min-h-0 min-w-0 select-none bg-white">
+                    <div className="text-center border-b-2 border-zinc-800 pb-3 mb-5">
+                      <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-zinc-900 font-serif">
+                        {isFirstIndex ? "INDEX OF EXPERIMENTS" : "INDEX OF EXPERIMENTS (CONTD.)"}
+                      </h2>
+                      <p className="text-xs font-semibold text-zinc-600 uppercase tracking-widest mt-1">
+                        Academic Record of Practical Assignments & Evaluated Grades
+                      </p>
+                    </div>
+
+                    <div className="overflow-x-auto border border-zinc-800 rounded-md print:overflow-visible">
+                      <table className="min-w-full divide-y divide-zinc-800 text-xs text-zinc-900 print:w-full print:table-auto">
+                        <thead className="bg-zinc-100 font-bold uppercase tracking-wider">
+                          <tr className="divide-x divide-zinc-800">
+                            <th className="w-12 px-2 py-2.5 text-center">Sr.</th>
+                            <th className="px-3.5 py-2.5 text-left">Experiment Title</th>
+                            <th className="w-24 px-2.5 py-2.5 text-center">Date Performed</th>
+                            <th className="w-24 px-2.5 py-2.5 text-center">Date Submitted</th>
+                            <th className="w-20 px-2 py-2.5 text-center">Page No.</th>
+                            <th className="w-20 px-2 py-2.5 text-center">Grade</th>
+                            <th className="w-24 px-2.5 py-2.5 text-center">Faculty Sign</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-300">
+                          {chunk.map((item) => {
+                            const matchedPractical = practicalSlicesMap.find(
+                              (p) => p.index === item.index
+                            );
+                            const realPageRange = matchedPractical?.pageRange || item.pageRange;
+                            const marksStr =
+                              item.journal?.marks !== undefined && item.journal?.marks !== null
+                                ? `${item.journal.marks}/${item.assignment.maxMarks || 10}`
+                                : item.journal?.status === "submitted"
+                                ? "Submitted"
+                                : "Draft";
+
+                            const perfDate = item.assignment.createdAt
+                              ? formatDateIST(item.assignment.createdAt)
+                              : "—";
+
+                            const subDate = item.journal?.submittedAt
+                              ? formatDateIST(item.journal.submittedAt)
+                              : "—";
+
+                            return (
+                              <tr key={item.index} className="divide-x divide-zinc-800 hover:bg-zinc-50 font-medium">
+                                <td className="px-2 py-2.5 text-center font-bold tabular-nums">{item.index}</td>
+                                <td className="px-3.5 py-2.5 text-left font-semibold text-zinc-950">
+                                  {item.assignment.title}
+                                </td>
+                                <td className="px-2.5 py-2.5 text-center text-zinc-600 tabular-nums">{perfDate}</td>
+                                <td className="px-2.5 py-2.5 text-center text-zinc-600 tabular-nums">{subDate}</td>
+                                <td className="px-2 py-2.5 text-center font-bold text-zinc-700 tabular-nums">
+                                  {realPageRange}
+                                </td>
+                                <td className="px-2 py-2.5 text-center font-bold text-zinc-950 tabular-nums">
+                                  {marksStr}
+                                </td>
+                                <td className="px-2.5 py-2.5 text-center">
+                                  <div className="h-4 border-b border-dashed border-zinc-400 w-16 mx-auto" />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {isLastIndex && (
+                      <div className="mt-6 text-[11px] text-zinc-500 italic">
+                        * Note: Page numbers represent continuous pagination throughout the compiled master laboratory manual.
+                      </div>
+                    )}
+                  </section>
+                )
+              );
+            });
+          }
+
+          // PRACTICAL EXPERIMENT PAGES (MEASURED A4 SLICES FOR BOTH SINGLE & MASTER MODE)
+          practicalSlicesMap.forEach((item) => {
+            item.slices.forEach((slice) => {
+              sheetCounter += 1;
+              const pageNum = sheetCounter;
+              const keyPrefix = `p-${item.index}`;
+              const hasOversizedBlock = slice.blocks.some(
+                (b: PaginatedBlock) =>
+                  (measuredHeights[`${keyPrefix}-block-${b.id}`] ?? 0) >
+                  A4_MAX_BODY_HEIGHT_PX
+              );
+
+              sheets.push(
+                renderSheet(
+                  `${keyPrefix}-slice-${slice.sliceIndex}`,
+                  pageNum,
+                  <section className="flex-1 flex flex-col min-h-0 min-w-0">
+                    {/* Practical Header Bar (First slice of each Practical) */}
+                    {slice.isFirstSlice ? (
+                      <div
+                        data-measure-id={`${keyPrefix}-header`}
+                        className="border-b-2 border-zinc-900 pb-4 mb-5 shrink-0"
+                      >
+                        {isSingleMode && (
+                          <div className="flex items-start sm:items-center justify-between border-b border-zinc-200 pb-2 mb-3 text-xs text-zinc-600 font-serif gap-2">
+                            <div className="flex items-start sm:items-center gap-2 min-w-0 pr-2">
+                              <GraduationCap className="size-4 text-zinc-800 shrink-0 mt-0.5 sm:mt-0" />
+                              <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0">
+                                <span className="font-bold uppercase tracking-wider text-zinc-900">
+                                  {classroom?.institutionName || "FACULTY OF ENGINEERING & TECHNOLOGY"}
+                                </span>
+                                <span className="hidden sm:inline" aria-hidden="true">•</span>
+                                <span className="uppercase text-zinc-600">
+                                  DEPT. OF {classroom?.department || "COMPUTER & PHYSICAL SCIENCES"}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="text-[11px] font-medium text-zinc-500 shrink-0 whitespace-nowrap">
+                              Code: {classroom?.code || "LAB-101"}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between text-xs text-zinc-600 font-medium mb-1">
+                          <span>PRACTICAL EXPERIMENT #{item.index}</span>
+                          {!isSingleMode && <span>Pages {item.pageRange}</span>}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div>
+                            <h2 className="text-xl sm:text-2xl font-black text-zinc-950 tracking-tight font-serif">
+                              {item.assignment.title}
+                            </h2>
+                            {item.assignment.aim && (
+                              <p className="text-xs text-zinc-700 mt-1 max-w-2xl">
+                                <strong className="text-zinc-900 font-bold">Aim: </strong>
+                                {item.assignment.aim}
+                              </p>
+                            )}
+                          </div>
+
+                          {item.journal?.marks !== undefined && item.journal?.marks !== null && (
+                            <div className="border-2 border-zinc-900 bg-zinc-50 px-3.5 py-1.5 rounded text-center shrink-0 self-start">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">Evaluated Grade</div>
+                              <div className="text-sm font-black text-zinc-950 tabular-nums">
+                                {item.journal.marks} / {item.assignment.maxMarks || 10}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {isSingleMode && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-2 mt-4 pt-3 border-t border-zinc-200 text-xs text-zinc-700 bg-zinc-50/70 p-3 rounded border border-zinc-200">
+                            <div>
+                              <span className="text-[10px] font-bold uppercase text-zinc-500 block">Candidate Name</span>
+                              <strong className="text-zinc-950 font-bold">{candidateName}</strong>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold uppercase text-zinc-500 block">Enrollment / Roll No</span>
+                              <strong className="text-zinc-950 font-mono font-bold">{candidateEnrollment}</strong>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold uppercase text-zinc-500 block">Division / Batch</span>
+                              <strong className="text-zinc-950 font-bold">
+                                {candidateDivision !== "—" ? `Div ${candidateDivision}` : ""}{candidateBatch !== "—" ? ` • ${candidateBatch}` : (candidateDivision !== "—" ? "" : "—")}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold uppercase text-zinc-500 block">Submission Date</span>
+                              <span className="text-zinc-950 font-medium tabular-nums">
+                                {formatDateIST(item.journal?.submittedAt || new Date())}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-400 border-b border-zinc-200 pb-2 mb-5 shrink-0">
+                        <span>Practical Experiment #{item.index} — {item.assignment.title}</span>
+                        <span>Continued</span>
+                      </div>
+                    )}
+
+                    {/* Practical Blocks for this A4 Sheet */}
+                    {slice.showEmptyPlaceholder ? (
+                      <div
+                        data-measure-id={`${keyPrefix}-empty`}
+                        className="p-8 border border-dashed border-zinc-300 rounded-xl text-center text-zinc-400 text-xs font-medium"
+                      >
+                        No observation data recorded for this practical experiment.
+                      </div>
+                    ) : slice.blocks.length > 0 ? (
+                      <div className="flex flex-col gap-5">
+                        {slice.blocks.map((block: PaginatedBlock) => (
+                          <div
+                            key={block.id}
+                            data-measure-id={`${keyPrefix}-block-${block.id}`}
+                            className="page-break-avoid flow-root"
+                          >
+                            <BlockRenderer
+                              id={block.id}
+                              type={block.type}
+                              content={block.content}
+                              previewMode={true}
+                              allBlocks={item.blocks}
+                              forceLightTheme={true}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {/* Official Faculty Verification & Signature Block */}
+                    {slice.includeSignature && (
+                      <div
+                        data-measure-id={`${keyPrefix}-sig`}
+                        className="mt-auto pt-8"
+                      >
+                        <div className="pt-5 border-t-2 border-zinc-900 page-break-avoid select-none">
+                          <div className="flex items-center justify-between text-xs text-zinc-600">
+                            <div className="flex items-center gap-2">
+                              <CheckCircle2 className="size-4 text-emerald-600" />
+                              <span className="font-semibold text-zinc-800">
+                                Status: {item.journal?.status === "approved" ? "Official Evaluated Submission" : "Laboratory Practical Submission"}
+                              </span>
+                            </div>
+                            <div className="flex flex-col items-center gap-1">
+                              <div className="w-36 border-b border-zinc-800 mb-1" />
+                              <strong className="text-zinc-900 font-bold">Course Instructor Sign  & Date</strong>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </section>,
+                  hasOversizedBlock
+                )
+              );
+            });
+          });
+
+          return sheets;
+        })()}
       </main>
 
       {/* Mobile Floating PDF Action Bar */}

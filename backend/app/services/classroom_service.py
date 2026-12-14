@@ -57,6 +57,7 @@ class ClassroomService:
             "semester": request.semester.strip(),
             "division": request.division.strip(),
             "department": request.department.strip(),
+            "program": request.program.strip() if request.program and request.program.strip() else None,
             "teacherId": teacher_id,
             "joinCode": join_code,
             "batches": [b.strip() for b in request.batches if b.strip()],

@@ -12,6 +12,7 @@ class ClassroomCreateRequest(BaseModel):
     semester: str = Field(..., description="e.g. Semester V")
     division: str = Field(..., description="e.g. Division A")
     department: str = Field(..., description="e.g. Computer Engineering")
+    program: str | None = Field(default=None, max_length=150, description="e.g. Dual Degree Program (B.Sc.+M.Sc.)")
     batches: list[str] = Field(default_factory=list, description="e.g. ['Batch A1', 'Batch A2']")
 
 
@@ -24,6 +25,7 @@ class ClassroomResponse(BaseModel):
     semester: str
     division: str
     department: str
+    program: str | None = None
     teacherId: str
     joinCode: str
     batches: list[str] = Field(default_factory=list)

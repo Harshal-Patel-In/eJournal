@@ -1715,6 +1715,10 @@ class JournalService:
             j["enrollmentNumber"] = enrollment
             j["studentEnrollment"] = enrollment
             j["studentBatch"] = student_profile.get("batch") or "N/A"
+            j["studentDivision"] = student_profile.get("division")
+            j["studentSemester"] = student_profile.get("semester")
+            j["studentProgram"] = student_profile.get("program")
+            j["studentCollege"] = student_profile.get("college")
             j["experimentNumber"] = asg.get("experimentNumber", 1)
             j["assignmentTitle"] = asg.get("title", "Practical")
             j["maxMarks"] = asg.get("maxMarks", 10)

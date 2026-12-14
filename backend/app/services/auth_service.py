@@ -83,6 +83,7 @@ class AuthService:
             "profile": {
                 "name": None,
                 "department": None,
+                "program": None,
                 "semester": None,
                 "division": None,
                 "enrollmentNumber": None,
@@ -477,6 +478,10 @@ class AuthService:
                         status_code=status.HTTP_400_BAD_REQUEST,
                     )
                 profile_dict["batch"] = clean_batch
+
+            if "program" in profile_dict:
+                clean_prog = str(profile_dict["program"] or "").strip()
+                profile_dict["program"] = clean_prog or None
 
         # Construct merged profile dictionary to validate completeness
         current_profile = user.get("profile", {})

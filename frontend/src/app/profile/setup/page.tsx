@@ -23,13 +23,16 @@ import { AppLoadingScreen } from "@/components/ui/app-loading-screen";
 import {
   CHARUSAT_COLLEGES,
   CHARUSAT_DEPARTMENTS,
+  CHARUSAT_PROGRAMS,
   SEMESTER_OPTIONS,
   CHARUSAT_UNIVERSITY_NAME,
+  getDefaultProgramForCollege,
 } from "@/lib/academic-constants";
 
 const profileSchema = zod.object({
   name: zod.string().min(2, "Name must be at least 2 characters"),
   department: zod.string().min(2, "Please select an academic department"),
+  program: zod.string().optional(),
   semester: zod.string().optional(),
   division: zod.string().optional(),
   batch: zod.string().optional(),
@@ -95,6 +98,7 @@ export default function ProfileSetupPage() {
     defaultValues: {
       university: CHARUSAT_UNIVERSITY_NAME,
       department: "",
+      program: "",
       semester: "",
       college: "",
     },
@@ -110,6 +114,11 @@ export default function ProfileSetupPage() {
       reset({
         name: user.profile?.name || user.name || "",
         department: user.profile?.department || "",
+        program:
+          user.profile?.program ||
+          (user.role === "student" && user.profile?.college
+            ? getDefaultProgramForCollege(user.profile.college)
+            : ""),
         semester: user.profile?.semester ? String(user.profile.semester) : "",
         division: user.profile?.division || "",
         batch: user.profile?.batch || "",
@@ -123,6 +132,7 @@ export default function ProfileSetupPage() {
   }, [user, reset]);
 
   const departmentValue = watch("department");
+  const programValue = watch("program");
   const semesterValue = watch("semester");
   const collegeValue = watch("college");
   const enrollmentValue = watch("enrollmentNumber") || "";
@@ -274,6 +284,18 @@ export default function ProfileSetupPage() {
           {/* Student-Specific Fields */}
           {isStudent && (
             <>
+              {/* Degree / Academic Program */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Degree / Academic program</label>
+                <CustomSelect
+                  value={programValue || ""}
+                  onChange={(val) => setValue("program", val, { shouldValidate: true })}
+                  options={CHARUSAT_PROGRAMS}
+                  placeholder="Select Degree Program (e.g. B.Sc.+M.Sc., B.Tech.)"
+                  className="w-full text-xs"
+                />
+              </div>
+
               {/* Semester & Division */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="flex flex-col gap-1.5">
@@ -419,7 +441,12 @@ export default function ProfileSetupPage() {
             <label className="text-xs font-medium text-muted-foreground">Constituent institute (College)</label>
             <CustomSelect
               value={collegeValue || ""}
-              onChange={(val) => setValue("college", val, { shouldValidate: true })}
+              onChange={(val) => {
+                setValue("college", val, { shouldValidate: true });
+                if (isStudent && !programValue) {
+                  setValue("program", getDefaultProgramForCollege(val), { shouldValidate: true });
+                }
+              }}
               options={CHARUSAT_COLLEGES}
               placeholder="Select Constituent Institute"
               className="w-full text-xs"
